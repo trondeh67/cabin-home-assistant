@@ -89,7 +89,7 @@ The Mobil view contains:
 - Chips row: alarm state, outdoor temperature, Yr weather, varmekabel status (VK: På/Av/Sikker)
 - Climate control (Daikin + temperature graph)
 - Avreise/Ankomst heating control (3-state: ledig → planlagt → ankommet) with script-state-aware buttons
-- Scene buttons + active lights grouped by room (Stue → Gang → Kjøkken → Spisestue)
+- Scene buttons + active lights grouped by room (Stue → Gang → Kjøkken → Spisestue) — romlabels vises kun når minst ett lys er på i rommet (tittel er del av `auto-entities` grid-kortet med `show_empty: false`)
 - Open doors/windows (auto-hidden when none open)
 
 `lovelace/hytte/temperatur_innstillinger.yaml` is a separate settings tab (only visible to a specific user). It contains sliders for departure/arrival temperatures (Daikin + Mill), pre-heating lead times (Varmepumpe/Sikom/Mill), planned start times, varmekabel drainage thresholds, and bod frost protection thresholds.
@@ -114,7 +114,9 @@ State machine with three states in `input_select.hytte_status`: `ledig` (vacant)
 - `avbryt_planlegging` — resets status to `ledig` and resets arrival time to next Friday
 - `varme_paa_override` — calls `ankomst_hytta` directly (override from `ledig` or `planlagt`)
 
-**Scheduled start automations in `automations.yaml`:** `ankomst_varmepumpe_start`, `ankomst_sikom_start`, `ankomst_mill_start` — each triggers at its respective `input_datetime`, checks status is `planlagt`, then starts that heating system.
+**Scheduled start automations in `automations.yaml`:** `ankomst_varmepumpe_start`, `ankomst_sikom_start`, `ankomst_mill_start` — each triggers at its respective `input_datetime`, checks status is `planlagt`, then starts that heating system and sends a `notify.notify` push notification.
+
+**Heating notifications:** Every script and automation that commands a heating source sends a `notify.notify` (mobile push only — not persistent) immediately after the command. This covers all state transitions: `forlat_hytta` (avreise), `ankomst_hytta` (ankomst/override), the immediate-start blocks in `planlegg_ankomst`, and the three scheduled automations. The immediate-start blocks in `planlegg_ankomst` and the scheduled automations are mutually exclusive (governed by `timer_til < offset`), so no duplicate notifications occur.
 
 **State persistence:** `input_select` has no `initial:` so HA restores state from recorder. The `ankomst_reset_default_tidspunkt` startup automation resets to `ledig` only when status is not `ankommet` and arrival time is past.
 
@@ -160,6 +162,17 @@ Sikom is a Norwegian underfloor heating system installed in three rooms: **gang*
 xComfort is a legacy bus system that communicates **via MQTT** through the local xComfort addon. The `lys_alt_av` script in `scripts.yaml` handles its quirks: it sets brightness to 0 first, then turns off, with retries — direct `turn_off` calls are unreliable. Always use this script (or replicate its pattern) when turning off xComfort lights.
 
 MQTT device triggers for xComfort buttons use `domain: mqtt` with `device_id` — same format as other MQTT buttons.
+
+### Bluetooth LED Strip (TV-lys)
+
+`light.lys_rundt_tv` is a Bluetooth LED strip around the TV in Stue. It uses **optimistic mode** — HA updates its internal state immediately without confirmation from the device. This means scene activation is unreliable: HA compares desired vs. current state, and if they match (due to stale optimistic state), no command is sent to the physical light.
+
+**Workaround:** The automation `lys_rundt_tv_scene_sync` (`automations.yaml`) triggers on state changes of the relevant scene entities and sends explicit `light.turn_on` / `light.turn_off` calls, bypassing the state-comparison logic.
+
+- **On:** `stue_alt_pa`, `stue_dag`, `stue_normal`, `stue_dempet`, `stue_max`, `oppholdsrom.kveld_dempet`, `oppholdsrom.nattlys`
+- **Off:** `stue_alt_av`
+
+Do **not** add `light.lys_rundt_tv` to scenes — it will not work reliably. Control it only via this automation or explicit `light.turn_on/off` calls.
 
 ### IKEA Zigbee Bulbs
 
