@@ -265,7 +265,7 @@ cards:
             icon: mdi:lightbulb-group
             tap_action:
               action: call-service
-              service: script.lys_dagtid_avskrudd_alarm
+              service: script.lys_normal
           - type: custom:mushroom-template-card
             primary: Dempet
             icon: mdi:weather-sunset

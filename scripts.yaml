@@ -60,6 +60,22 @@ lys_alt_av:
       data:
         title: Lys – xComfort-lyser fortsatt på!
         message: '{{ fortsatt_pa | join('', '') }}'
+lys_normal:
+  alias: Lys – normal (dag eller kveld avhengig av sol)
+  mode: single
+  sequence:
+  - if:
+      - condition: state
+        entity_id: sun.sun
+        state: below_horizon
+    then:
+      - action: script.turn_on
+        target:
+          entity_id: script.lys_kveld_avskrudd_alarm
+    else:
+      - action: script.turn_on
+        target:
+          entity_id: script.lys_dagtid_avskrudd_alarm
 lys_dagtid_avskrudd_alarm:
   alias: Lys – dagtid/avskrudd alarm
   mode: single
