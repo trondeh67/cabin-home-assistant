@@ -85,6 +85,16 @@ cards:
             tap_action:
               action: more-info
               entity: switch.ute_varmekabel_varmepumpe
+          - type: conditional
+            conditions:
+              - entity: input_boolean.lufting_aktiv
+                state: 'on'
+            chip:
+              type: template
+              entity: input_boolean.lufting_aktiv
+              icon: mdi:door-open
+              icon_color: orange
+              content: Lufter
       # KLIMA – kompakt styring + graf
       - type: custom:mushroom-title-card
         title: Klima stue

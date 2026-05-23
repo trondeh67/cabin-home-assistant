@@ -85,6 +85,7 @@ Files in `packages/` are complete, self-contained feature slices — each define
 | `varmekabel.yaml` | Controls outdoor frost protection heating cable (heat pump drainage) via `switch.ute_varmekabel_varmepumpe` based on outdoor temperature. Thresholds configurable via `input_number.varmekabel_temp_pa` (+2°C) and `input_number.varmekabel_temp_av` (+4°C). Locks cable ON if `sensor.ute_netatmo_korr` becomes unavailable. |
 | `hytte_avreise.yaml` | Varmestyring for hytta — se [ADR-0001](doc/adr/ADR-0001-oppvarming-forhåndsstyring.md). Definerer `input_select.hytte_status` (ledig/planlagt/ankommet) og alle `input_number`/`input_datetime`-hjelpere. Scripts lever i `scripts.yaml`. Ingen `initial:` — tilstand gjenopprettes fra recorder. |
 | `bod_frostvakt.yaml` | Frostsikring av bod — se [ADR-0002](doc/adr/ADR-0002-frostsikring-bod.md). Aktiv kun i `ledig`-modus. Terskelentiteter: `input_number.bod_frostvakt_temp_pa` / `bod_frostvakt_temp_av`. Sensorer: `sensor.bod_temperaturmaler_temperature` og `sensor.bod_temperatur`. |
+| `lufting_stopp.yaml` | Stanser Daikin og Mill (`climate.turn_off`) når terrassedør (`binary_sensor.terrassedor_kjokken_apning`) eller inngangsdør (`binary_sensor.inngangsdor_apning`) har stått åpen i `input_number.lufting_apen_tid` minutter (default 5). Gjenopptar varmen med bevart setpunkt når begge dørene lukkes. Viser "Lufter"-pille på mobil via `input_boolean.lufting_aktiv`. |
 
 ### Lovelace Dashboards
 

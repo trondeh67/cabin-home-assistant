@@ -60,3 +60,10 @@ cards:
             name: Slå på under
           - entity: input_number.bod_frostvakt_temp_av
             name: Slå av over
+
+      - type: custom:mushroom-title-card
+        title: Lufting – åpen dør stanser varme
+      - type: entities
+        entities:
+          - entity: input_number.lufting_apen_tid
+            name: Minutter før varme stanses

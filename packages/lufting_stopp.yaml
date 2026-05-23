@@ -1,0 +1,142 @@
+input_number:
+  lufting_apen_tid:
+    name: Lufting – minutter før varme stanses
+    min: 1
+    max: 30
+    step: 1
+    initial: 5
+    unit_of_measurement: "min"
+    icon: mdi:timer-outline
+
+input_boolean:
+  lufting_aktiv:
+    name: Lufting – varme stanset pga åpen dør
+    icon: mdi:door-open
+
+  lufting_daikin_var_pa:
+    name: Lufting – Daikin var på
+    icon: mdi:air-conditioner
+
+  lufting_mill_var_pa:
+    name: Lufting – Mill var på
+    icon: mdi:radiator
+
+automation:
+  - id: lufting_stopp_varme
+    alias: Lufting – stans varme ved åpen dør
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.terrassedor_kjokken_apning
+        to: 'on'
+        for:
+          minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
+      - trigger: state
+        entity_id: binary_sensor.inngangsdor_apning
+        to: 'on'
+        for:
+          minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.lufting_aktiv
+        state: 'off'
+    actions:
+      - if:
+          - condition: state
+            entity_id: climate.daikinap86694
+            state: heat
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.lufting_daikin_var_pa
+        else:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.lufting_daikin_var_pa
+      - if:
+          - condition: or
+            conditions:
+              - condition: state
+                entity_id: climate.stue_hoyre
+                state: heat
+              - condition: state
+                entity_id: climate.stue_venstre
+                state: heat
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.lufting_mill_var_pa
+        else:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.lufting_mill_var_pa
+      - action: climate.turn_off
+        target:
+          entity_id:
+            - climate.daikinap86694
+            - climate.stue_hoyre
+            - climate.stue_venstre
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.lufting_aktiv
+      - action: notify.notify
+        data:
+          title: Lufting pågår
+          message: >-
+            Dør har stått åpen i {{ states('input_number.lufting_apen_tid') | int }} min
+            – varmen er stanset.
+
+  - id: lufting_gjenoppta_varme
+    alias: Lufting – gjenoppta varme når dørene lukkes
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.terrassedor_kjokken_apning
+          - binary_sensor.inngangsdor_apning
+        to: 'off'
+    conditions:
+      - condition: state
+        entity_id: input_boolean.lufting_aktiv
+        state: 'on'
+      - condition: state
+        entity_id: binary_sensor.terrassedor_kjokken_apning
+        state: 'off'
+      - condition: state
+        entity_id: binary_sensor.inngangsdor_apning
+        state: 'off'
+    actions:
+      - if:
+          - condition: state
+            entity_id: input_boolean.lufting_daikin_var_pa
+            state: 'on'
+        then:
+          - action: climate.set_temperature
+            target:
+              entity_id: climate.daikinap86694
+            data:
+              hvac_mode: heat
+              temperature: "{{ state_attr('climate.daikinap86694', 'temperature') | float(16) }}"
+      - if:
+          - condition: state
+            entity_id: input_boolean.lufting_mill_var_pa
+            state: 'on'
+        then:
+          - action: climate.set_temperature
+            target:
+              entity_id:
+                - climate.stue_hoyre
+                - climate.stue_venstre
+            data:
+              hvac_mode: heat
+              temperature: "{{ state_attr('climate.stue_hoyre', 'temperature') | float(12) }}"
+      - action: input_boolean.turn_off
+        target:
+          entity_id:
+            - input_boolean.lufting_aktiv
+            - input_boolean.lufting_daikin_var_pa
+            - input_boolean.lufting_mill_var_pa
+      - action: notify.notify
+        data:
+          title: Lufting avsluttet
+          message: Dørene er lukket – varmen er gjenopptatt.
