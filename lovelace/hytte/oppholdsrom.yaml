@@ -363,6 +363,25 @@ cards:
                 collapsible_controls: true
         show_empty: false
 
+      - type: custom:auto-entities
+        card:
+          type: grid
+          title: Vindfang
+          columns: 2
+          square: false
+        card_param: cards
+        filter:
+          include:
+            - area: vindfang
+              domain: light
+              state: "on"
+              options:
+                type: custom:mushroom-light-card
+                use_light_color: true
+                show_brightness_control: true
+                collapsible_controls: true
+        show_empty: false
+
       # DØRER/VINDUER – vis KUN hvis åpne (støyfritt på mobil)
       - type: custom:auto-entities
         card:
