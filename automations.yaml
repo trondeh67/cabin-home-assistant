@@ -127,9 +127,18 @@
     trigger: state
   conditions: []
   actions:
-  - target:
-      entity_id: script.lys_dagtid_avskrudd_alarm
-    action: script.turn_on
+  - if:
+      - condition: state
+        entity_id: sun.sun
+        state: below_horizon
+    then:
+      - target:
+          entity_id: script.lys_kveld_avskrudd_alarm
+        action: script.turn_on
+    else:
+      - target:
+          entity_id: script.lys_dagtid_avskrudd_alarm
+        action: script.turn_on
   mode: single
 - id: '1757200000001'
   alias: Bryter Gang 2 Trykk Ned - Nattlys

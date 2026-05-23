@@ -839,6 +839,66 @@
       state: 'on'
   icon: mdi:lightbulb-night
   metadata: {}
+- id: '1757613219201'
+  name: stue_kveld
+  entities:
+    light.lampe_ved_ovn:
+      supported_color_modes:
+      - onoff
+      color_mode: onoff
+      friendly_name: Lampe ved ovn
+      supported_features: 0
+      state: 'on'
+    light.stue_leselampe_hoyre:
+      supported_color_modes:
+      - onoff
+      color_mode: onoff
+      friendly_name: Leselampe høyre
+      supported_features: 0
+      state: 'off'
+    light.stue_leselampe_venstre:
+      supported_color_modes:
+      - onoff
+      color_mode: onoff
+      friendly_name: Leselampe venstre
+      supported_features: 0
+      state: 'off'
+    light.led_stue_butterfly:
+      supported_color_modes:
+      - brightness
+      effect:
+      color_mode: brightness
+      brightness: 180
+      friendly_name: Vegglampe
+      supported_features: 44
+      state: 'on'
+    light.stue_5x_spott:
+      min_color_temp_kelvin: 2202
+      max_color_temp_kelvin: 4000
+      min_mireds: 250
+      max_mireds: 454
+      supported_color_modes:
+      - color_temp
+      effect:
+      color_mode: color_temp
+      brightness: 150
+      color_temp_kelvin: 2801
+      color_temp: 357
+      hs_color:
+      - 28.185
+      - 62.588
+      rgb_color:
+      - 255
+      - 170
+      - 95
+      xy_color:
+      - 0.516
+      - 0.386
+      friendly_name: Takspott
+      supported_features: 44
+      state: 'on'
+  icon: mdi:lightbulb-variant
+  metadata: {}
 - id: '1757613219200'
   name: stue_dag
   entities:
