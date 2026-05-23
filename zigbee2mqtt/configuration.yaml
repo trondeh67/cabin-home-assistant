@@ -1,4 +1,4 @@
-version: 4
+version: 5
 mqtt:
   base_topic: zigbee2mqtt
   server: mqtt://core-mosquitto:1883
@@ -88,3 +88,9 @@ devices:
     temperature_precision: ''
   '0xd44867fffefc2ce3':
     friendly_name: bod_dørkontakt
+  '0xa46dd4fffe63ffc6':
+    friendly_name: '0xa46dd4fffe63ffc6'
+  '0xa4c1386fd0fd0e35':
+    friendly_name: '0xa4c1386fd0fd0e35'
+  '0xa4c138ef525dc392':
+    friendly_name: '0xa4c138ef525dc392'
