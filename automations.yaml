@@ -163,7 +163,7 @@
     metadata: {}
     data: {}
     target:
-      entity_id: script.lys_dagtid_avskrudd_alarm
+      entity_id: script.lys_normal
   mode: single
 - id: 'ankomst_varmepumpe_start'
   alias: Ankomst – varmepumpe start

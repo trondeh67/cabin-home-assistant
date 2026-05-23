@@ -102,19 +102,7 @@ lys_dagtid_avskrudd_alarm:
       - scene.vindfang_dag
     action: scene.turn_on
     data: {}
-lys_kveld_avskrudd_alarm:
-  alias: Lys – kveld/avskrudd alarm
-  mode: single
-  sequence:
-  - target:
-      entity_id:
-      - scene.gang_dempet
-      - scene.kjokken_dempet
-      - scene.stue_kveld
-      - scene.spisestue_dempet
-      - scene.vindfang_dempet
-    action: scene.turn_on
-    data: {}
+
 lys_oppholdsom_dempet:
   alias: Lys – oppholdsom dempet
   mode: single
