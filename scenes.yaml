@@ -939,15 +939,22 @@
       color_mode: onoff
       friendly_name: Leselampe høyre
       supported_features: 0
-      state: 'off'
+      state: 'on'
     light.stue_leselampe_venstre:
       supported_color_modes:
       - onoff
       color_mode: onoff
       friendly_name: Leselampe venstre
       supported_features: 0
-      state: 'off'
+      state: 'on'
     light.led_stue_butterfly:
+      effect_list:
+      - blink
+      - breathe
+      - okay
+      - channel_change
+      - finish_effect
+      - stop_effect
       supported_color_modes:
       - brightness
       effect:
@@ -959,15 +966,25 @@
     light.stue_5x_spott:
       min_color_temp_kelvin: 2202
       max_color_temp_kelvin: 4000
-      min_mireds: 250
-      max_mireds: 454
+      effect_list:
+      - blink
+      - breathe
+      - okay
+      - channel_change
+      - finish_effect
+      - stop_effect
       supported_color_modes:
       - color_temp
+      group_entities:
+      - light.0x0c4314fffebf6ff2
+      - light.0x0c4314fffed0ed23
+      - light.0x50325ffffe35ddbd
+      - light.0x50325ffffe3b93ff
+      - light.0xb4e3f9fffed8958f
       effect:
       color_mode: color_temp
-      brightness: 150
+      brightness: 191
       color_temp_kelvin: 2801
-      color_temp: 357
       hs_color:
       - 28.185
       - 62.588
