@@ -21,6 +21,10 @@ input_boolean:
     name: Lufting – Mill var på
     icon: mdi:radiator
 
+  lufting_bad_aktiv:
+    name: Lufting – bad i eco-modus pga åpen dør
+    icon: mdi:door-open
+
 automation:
   - id: lufting_stopp_varme
     alias: Lufting – stans varme ved åpen dør
@@ -140,3 +144,53 @@ automation:
         data:
           title: Lufting avsluttet
           message: Dørene er lukket – varmen er gjenopptatt.
+
+  - id: lufting_bad_eco
+    alias: Lufting bad – sett eco ved åpen dør
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.terrassedor_bad_apning
+        to: 'on'
+        for:
+          minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.lufting_bad_aktiv
+        state: 'off'
+    actions:
+      - action: google_assistant_sdk.send_text_command
+        data:
+          command: "set bad to eco mode"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.lufting_bad_aktiv
+      - action: notify.notify
+        data:
+          title: Lufting bad pågår
+          message: >-
+            Terrassedør bad åpen i {{ states('input_number.lufting_apen_tid') | int }} min
+            – gulvvarme satt til eco.
+
+  - id: lufting_bad_comfort
+    alias: Lufting bad – tilbake til comfort når dør lukkes
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.terrassedor_bad_apning
+        to: 'off'
+    conditions:
+      - condition: state
+        entity_id: input_boolean.lufting_bad_aktiv
+        state: 'on'
+    actions:
+      - action: google_assistant_sdk.send_text_command
+        data:
+          command: "set bad to comfort mode"
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.lufting_bad_aktiv
+      - action: notify.notify
+        data:
+          title: Lufting bad avsluttet
+          message: Terrassedør bad lukket – gulvvarme tilbake til comfort.
