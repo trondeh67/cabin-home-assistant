@@ -364,11 +364,10 @@ cards:
         show_empty: false
 
       # DØRER/VINDUER – vis KUN hvis åpne (støyfritt på mobil)
-      - type: custom:mushroom-title-card
-        title: Åpne dører/vinduer
       - type: custom:auto-entities
         card:
           type: grid
+          title: Åpne dører/vinduer
           columns: 2
           square: false
         card_param: cards
