@@ -44,12 +44,17 @@ views:
                 primary: Av
                 icon: mdi:lightbulb-off
                 icon_color: red
-
                 tap_action:
                   action: call-service
-                  service: scene.turn_on
+                  service: light.turn_off
                   target:
-                    entity_id: scene.stue_alt_av
+                    entity_id:
+                      - light.stue_5x_spott
+                      - light.stue_leselampe_venstre
+                      - light.stue_leselampe_hoyre
+                      - light.led_stue_butterfly
+                      - light.lampe_ved_ovn
+                      - light.lys_rundt_tv
 
           - type: grid
             columns: 2
