@@ -94,7 +94,7 @@ cards:
               entity: input_boolean.lufting_aktiv
               icon: mdi:door-open
               icon_color: orange
-              content: Stue: lufter
+              content: "Stue: lufter"
           - type: conditional
             conditions:
               - entity: input_boolean.lufting_bad_aktiv
@@ -104,7 +104,7 @@ cards:
               entity: input_boolean.lufting_bad_aktiv
               icon: mdi:door-open
               icon_color: orange
-              content: Bad: lufter
+              content: "Bad: lufter"
       # KLIMA – kompakt styring + graf
       - type: custom:mushroom-title-card
         title: Klima stue
