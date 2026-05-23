@@ -267,11 +267,10 @@ cards:
               action: call-service
               service: script.lys_alt_av
 
-      - type: custom:mushroom-title-card
-        title: Stue
       - type: custom:auto-entities
         card:
           type: grid
+          title: Stue
           columns: 2
           square: false
         card_param: cards
@@ -287,11 +286,10 @@ cards:
                 collapsible_controls: true
         show_empty: false
 
-      - type: custom:mushroom-title-card
-        title: Gang
       - type: custom:auto-entities
         card:
           type: grid
+          title: Gang
           columns: 2
           square: false
         card_param: cards
@@ -307,11 +305,10 @@ cards:
                 collapsible_controls: true
         show_empty: false
 
-      - type: custom:mushroom-title-card
-        title: Kjøkken
       - type: custom:auto-entities
         card:
           type: grid
+          title: Kjøkken
           columns: 2
           square: false
         card_param: cards
@@ -327,11 +324,10 @@ cards:
                 collapsible_controls: true
         show_empty: false
 
-      - type: custom:mushroom-title-card
-        title: Spisestue
       - type: custom:auto-entities
         card:
           type: grid
+          title: Spisestue
           columns: 2
           square: false
         card_param: cards
