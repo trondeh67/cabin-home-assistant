@@ -182,6 +182,9 @@
       data:
         temperature: "{{ states('input_number.ankomst_daikin_temp') | float(22) }}"
         hvac_mode: heat
+    - action: notify.notify
+      data:
+        message: "Daikin: forhåndsoppvarming startet – {{ states('input_number.ankomst_daikin_temp') | int }}°C"
   mode: single
 - id: 'ankomst_sikom_start'
   alias: Ankomst – Sikom start
@@ -209,6 +212,9 @@
     - action: google_assistant_sdk.send_text_command
       data:
         command: "set bereder to on"
+    - action: notify.notify
+      data:
+        message: "Sikom: forhåndsoppvarming startet – komfort-modus, bereder på"
   mode: single
 - id: 'ankomst_mill_start'
   alias: Ankomst – Mill start
@@ -229,6 +235,9 @@
       data:
         temperature: "{{ states('input_number.ankomst_mill_temp') | float(18) }}"
         hvac_mode: heat
+    - action: notify.notify
+      data:
+        message: "Mill: forhåndsoppvarming startet – {{ states('input_number.ankomst_mill_temp') | int }}°C"
   mode: single
 - id: 'ankomst_reset_default_tidspunkt'
   alias: Ankomst – sett standard ankomsttidspunkt ved oppstart

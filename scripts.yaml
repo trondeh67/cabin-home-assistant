@@ -106,12 +106,18 @@ forlat_hytta:
     - action: google_assistant_sdk.send_text_command
       data:
         command: "set bereder to off"
+    - action: notify.notify
+      data:
+        message: "Sikom: avreise – eco-modus, bereder av"
     - action: climate.set_temperature
       target:
         entity_id: climate.daikinap86694
       data:
         temperature: "{{ states('input_number.forlat_daikin_temp') | float(16) }}"
         hvac_mode: heat
+    - action: notify.notify
+      data:
+        message: "Daikin: avreise – {{ states('input_number.forlat_daikin_temp') | int }}°C"
     - action: climate.set_temperature
       target:
         entity_id:
@@ -120,6 +126,9 @@ forlat_hytta:
       data:
         temperature: "{{ states('input_number.forlat_mill_temp') | float(12) }}"
         hvac_mode: heat
+    - action: notify.notify
+      data:
+        message: "Mill: avreise – {{ states('input_number.forlat_mill_temp') | int }}°C"
     - action: input_select.select_option
       target:
         entity_id: input_select.hytte_status
@@ -151,12 +160,18 @@ ankomst_hytta:
     - action: google_assistant_sdk.send_text_command
       data:
         command: "set bereder to on"
+    - action: notify.notify
+      data:
+        message: "Sikom: ankomst – komfort-modus, bereder på"
     - action: climate.set_temperature
       target:
         entity_id: climate.daikinap86694
       data:
         temperature: "{{ states('input_number.ankomst_daikin_temp') | float(22) }}"
         hvac_mode: heat
+    - action: notify.notify
+      data:
+        message: "Daikin: ankomst – {{ states('input_number.ankomst_daikin_temp') | int }}°C"
     - action: climate.set_temperature
       target:
         entity_id:
@@ -165,6 +180,9 @@ ankomst_hytta:
       data:
         temperature: "{{ states('input_number.ankomst_mill_temp') | float(18) }}"
         hvac_mode: heat
+    - action: notify.notify
+      data:
+        message: "Mill: ankomst – {{ states('input_number.ankomst_mill_temp') | int }}°C"
     - action: input_select.select_option
       target:
         entity_id: input_select.hytte_status
@@ -243,6 +261,9 @@ planlegg_ankomst:
           data:
             temperature: "{{ states('input_number.ankomst_daikin_temp') | float(22) }}"
             hvac_mode: heat
+        - action: notify.notify
+          data:
+            message: "Daikin: forhåndsoppvarming startet nå – {{ states('input_number.ankomst_daikin_temp') | int }}°C"
 
     # Sikom: start nå hvis kortere tid enn offset
     - if:
@@ -264,6 +285,9 @@ planlegg_ankomst:
         - action: google_assistant_sdk.send_text_command
           data:
             command: "set bereder to on"
+        - action: notify.notify
+          data:
+            message: "Sikom: forhåndsoppvarming startet nå – komfort-modus, bereder på"
 
     # Mill: start nå hvis kortere tid enn offset
     - if:
@@ -278,6 +302,9 @@ planlegg_ankomst:
           data:
             temperature: "{{ states('input_number.ankomst_mill_temp') | float(18) }}"
             hvac_mode: heat
+        - action: notify.notify
+          data:
+            message: "Mill: forhåndsoppvarming startet nå – {{ states('input_number.ankomst_mill_temp') | int }}°C"
 
     - action: input_select.select_option
       target:
