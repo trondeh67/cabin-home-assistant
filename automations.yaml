@@ -283,3 +283,37 @@
       data:
         option: ankommet
   mode: single
+- id: 'lys_rundt_tv_scene_sync'
+  alias: TV-lys – synkroniser med scener
+  description: ''
+  triggers:
+    - platform: state
+      entity_id:
+        - scene.stue_alt_pa
+        - scene.stue_dag
+        - scene.stue_normal
+        - scene.stue_dempet
+        - scene.stue_max
+        - scene.oppholdsrom_kveld_dempet
+        - scene.oppholdsrom_nattlys
+      id: lys_pa
+    - platform: state
+      entity_id: scene.stue_alt_av
+      id: lys_av
+  actions:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: lys_pa
+          sequence:
+            - action: light.turn_on
+              target:
+                entity_id: light.lys_rundt_tv
+        - conditions:
+            - condition: trigger
+              id: lys_av
+          sequence:
+            - action: light.turn_off
+              target:
+                entity_id: light.lys_rundt_tv
+  mode: single
