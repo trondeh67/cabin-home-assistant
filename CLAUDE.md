@@ -6,6 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a Home Assistant configuration repository for a Norwegian cabin called **Tjukktømmern**. It manages lighting (Eaton xComfort + Zigbee), climate (Daikin heat pump, Sensibo, Netatmo), security (Verisure alarm), outdoor frost protection (varmekabel), and cabin arrival/departure heating control.
 
+## Viktig dokumentasjon
+Arkitekturbeslutninger er dokumentert som ADR-er:
+- [ADR-0001: Tidsbasert forhåndsstyring av oppvarming](doc/adr/ADR-0001-oppvarming-forhåndsstyring.md)
+- [ADR-0002: Frostsikring av bod](doc/adr/ADR-0002-frostsikring-bod.md)
+
 ## Validation & Maintenance Commands
 
 ```bash
@@ -39,7 +44,7 @@ If push is rejected, run `git pull --rebase` first. Snapshot commits (`addons sn
 | File / Directory | Purpose |
 |---|---|
 | `configuration.yaml` | Main HA config: platform setup, HTTP, template sensors, package includes |
-| `automations.yaml` | All automations (light triggers, alarm reactions, MQTT buttons) |
+| `automations.yaml` | All automations (light triggers, alarm reactions, MQTT buttons) |}
 | `scripts.yaml` | Reusable scripts: all-lights-off with xComfort retries, scene restoration, cabin arrival/departure heating control |
 | `scenes.yaml` | Lighting scenes per room (~1300 lines, Norwegian room names) |
 | `packages/` | Self-contained feature packages loaded via `homeassistant.packages` |
@@ -78,8 +83,8 @@ Files in `packages/` are complete, self-contained feature slices — each define
 |---|---|
 | `zigbee_offline_watchdog.yaml` | Monitors Zigbee devices by label `zigbee_watchlist`, sends persistent + mobile alerts |
 | `varmekabel.yaml` | Controls outdoor frost protection heating cable (heat pump drainage) via `switch.ute_varmekabel_varmepumpe` based on outdoor temperature. Thresholds configurable via `input_number.varmekabel_temp_pa` (+2°C) and `input_number.varmekabel_temp_av` (+4°C). Locks cable ON if `sensor.ute_netatmo_korr` becomes unavailable. |
-| `hytte_avreise.yaml` | 3-state cabin heating machine (`input_select.hytte_status`: ledig/planlagt/ankommet). Defines all `input_number` and `input_datetime` helpers for arrival/departure. Scripts live in `scripts.yaml`. State persists across HA restarts (no `initial:` on the input_select). |
-| `bod_frostvakt.yaml` | Frost protection for storage room (bod): turns hot water heater (bereder) ON via Google Assistant when either bod sensor drops below threshold, OFF when both exceed the upper threshold and status is `ledig`. Configurable thresholds via `input_number.bod_frostvakt_temp_pa` (default 10°C) and `input_number.bod_frostvakt_temp_av` (default 12°C). Sensors: `sensor.bod_temperaturmaler_temperature` and `sensor.bod_temperatur`. |
+| `hytte_avreise.yaml` | Varmestyring for hytta — se [ADR-0001](doc/adr/ADR-0001-oppvarming-forhåndsstyring.md). Definerer `input_select.hytte_status` (ledig/planlagt/ankommet) og alle `input_number`/`input_datetime`-hjelpere. Scripts lever i `scripts.yaml`. Ingen `initial:` — tilstand gjenopprettes fra recorder. |
+| `bod_frostvakt.yaml` | Frostsikring av bod — se [ADR-0002](doc/adr/ADR-0002-frostsikring-bod.md). Aktiv kun i `ledig`-modus. Terskelentiteter: `input_number.bod_frostvakt_temp_pa` / `bod_frostvakt_temp_av`. Sensorer: `sensor.bod_temperaturmaler_temperature` og `sensor.bod_temperatur`. |
 
 ### Lovelace Dashboards
 
@@ -105,7 +110,7 @@ The virtual outdoor temperature (`sensor.ute_temperatur_virtuell`) is a passthro
 
 ### Cabin Heating Control (Avreise/Ankomst)
 
-State machine with three states in `input_select.hytte_status`: `ledig` (vacant), `planlagt` (arrival planned), `ankommet` (arrived).
+Design og begrunnelse: se [ADR-0001](doc/adr/ADR-0001-oppvarming-forhåndsstyring.md). Tre tilstander i `input_select.hytte_status`: `ledig`, `planlagt`, `ankommet`.
 
 **Scripts in `scripts.yaml`:**
 - `planlegg_ankomst` — validates arrival time is in the future, sets all three start datetimes upfront (Varmepumpe/Sikom/Mill), starts heating immediately if lead time has already passed, sets status to `planlagt`
@@ -114,11 +119,9 @@ State machine with three states in `input_select.hytte_status`: `ledig` (vacant)
 - `avbryt_planlegging` — resets status to `ledig` and resets arrival time to next Friday
 - `varme_paa_override` — calls `ankomst_hytta` directly (override from `ledig` or `planlagt`)
 
-**Scheduled start automations in `automations.yaml`:** `ankomst_varmepumpe_start`, `ankomst_sikom_start`, `ankomst_mill_start` — each triggers at its respective `input_datetime`, checks status is `planlagt`, then starts that heating system and sends a `notify.notify` push notification.
+**Scheduled start automations in `automations.yaml`:** `ankomst_varmepumpe_start`, `ankomst_sikom_start`, `ankomst_mill_start` — each triggers at its respective `input_datetime`, checks status is `planlagt`, then starts that heating system and sends a `notify.notify` push notification. Mutually exclusive with the immediate-start blocks in `planlegg_ankomst` (governed by `timer_til < offset`) — no duplicate notifications.
 
-**Heating notifications:** Every script and automation that commands a heating source sends a `notify.notify` (mobile push only — not persistent) immediately after the command. This covers all state transitions: `forlat_hytta` (avreise), `ankomst_hytta` (ankomst/override), the immediate-start blocks in `planlegg_ankomst`, and the three scheduled automations. The immediate-start blocks in `planlegg_ankomst` and the scheduled automations are mutually exclusive (governed by `timer_til < offset`), so no duplicate notifications occur.
-
-**State persistence:** `input_select` has no `initial:` so HA restores state from recorder. The `ankomst_reset_default_tidspunkt` startup automation resets to `ledig` only when status is not `ankommet` and arrival time is past.
+**State persistence:** `input_select` has no `initial:` — HA restores from recorder. The `ankomst_reset_default_tidspunkt` startup automation resets to `ledig` only when status is not `ankommet` and arrival time is past.
 
 **Time calculation:** Uses `state_attr('input_datetime.ankomst_tidspunkt', 'timestamp') - now().timestamp()` (epoch arithmetic) to avoid timezone ambiguity. Start datetimes use `strftime('%Y-%m-%d %H:%M:%S')` — never `isoformat()` which produces a T-separator that `input_datetime.set_datetime` cannot parse (causes 1970 epoch).
 

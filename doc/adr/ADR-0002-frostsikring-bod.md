@@ -1,0 +1,88 @@
+# ADR-0002: Frostsikring av bod via redundante temperatursensorer
+
+**Dato:** 2025-05-23
+**Status:** Akseptert
+**Beslutningstaker:** Trond Erling
+
+## Kontekst
+
+Bod inneholder bereder som er eneste varmekilde i rommet.
+Sikom skrur av bereder i sparemodus. Ved langvarig fravær
+i vintermåneder er det risiko for frostskade om temperaturen
+faller for lavt.
+
+Dette er den eneste sikkerhetskritiske funksjonen i systemet
+— konsekvens ved feil er potensiell frostskade, ikke bare
+ukomfort.
+
+## Beslutning
+
+Automatisk frostsikring aktiverer bereder når temperaturen
+i bod faller under konfigurerbar terskel (standard 10°C),
+med hysterese som skrur bereder av igjen ved 12°C.
+
+Logikken er kun aktiv når anlegget er i sparemodus (idle)
+— ikke under forhåndsoppvarming eller full drift der Sikom
+allerede styrer bereder.
+
+**Temperatursensorer (redundant oppsett):**
+- Dedikert temperatursensor i bod
+- Verisure røykvarsler med temperatursensor i bod
+- Laveste avleste verdi brukes som beslutningsgrunnlag
+
+**Varsling:**
+- Push-melding til alle familiemedlemmer med HA-app
+  når frostsikring aktiveres
+
+**Konfigurerbart i GUI:**
+- Nedre terskel for aktivering (standard 10°C)
+- Øvre terskel for deaktivering (standard 12°C)
+
+## Begrunnelse
+
+- Bereder er eneste varmekilde i bod —
+  ingen passiv oppvarming fra andre kilder
+- Redundante sensorer eliminerer enkeltpunkt-
+  feil i den sikkerhetskritiske målingen
+- Laveste verdi som beslutningsgrunnlag gir
+  konservativ og sikker logikk
+- Hysterese mellom 10°C og 12°C forhindrer
+  unødvendig av/på-sykling av bereder
+- Terskel på 10°C gir margin til Verisures
+  varsling på 9°C — HA reagerer først
+
+## Fallback ved HA-nedetid
+
+HA-nedetid er akseptert risiko med to uavhengige fallbacks:
+
+1. **Verisure** varsler eier ved 9°C —
+   eksternt system uavhengig av HA
+2. **Sikom** kan betjenes manuelt uavhengig av HA
+
+Terskelrekkefølge ved synkende temperatur:
+
+| Terskel | System | Handling |
+|---------|--------|----------|
+| 10°C | HA | Aktiverer bereder automatisk (primær) |
+| 9°C | Verisure | Varsler eier (fallback) |
+
+## Alternativer vurdert
+
+- **Én temperatursensor:** Avvist — enkeltpunkt-
+  feil i sikkerhetskritisk funksjon er uakseptabelt
+- **Fast bereder i sparemodus:** Avvist —
+  unødvendig energibruk store deler av året
+- **Verisure-varsel som eneste sikring:** Avvist —
+  varsel krever manuell handling, ikke automatisk
+  respons
+
+## Konsekvenser
+
+- Avhengighet av HA for automatisk respons —
+  dekket av fallback-strategi
+- Push-varsling sikrer bevissthet i familien
+  når frostsikring aktiveres
+- Konfigurerbare terskler gjør løsningen
+  tilpasningsdyktig uten kodeendringer
+- Logikken er deaktivert under aktiv bruk —
+  ingen konflikt med Sikom-styring
