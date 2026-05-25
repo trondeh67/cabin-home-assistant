@@ -66,9 +66,11 @@ automation:
       - trigger: numeric_state
         entity_id: sensor.bod_temperaturmaler_temperature
         above: input_number.bod_frostvakt_temp_av
+        for: "00:00:30"
       - trigger: numeric_state
         entity_id: sensor.bod_temperatur
         above: input_number.bod_frostvakt_temp_av
+        for: "00:00:30"
       - trigger: homeassistant
         event: start
     conditions:
