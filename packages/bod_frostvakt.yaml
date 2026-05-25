@@ -85,11 +85,15 @@ automation:
       - action: google_assistant_sdk.send_text_command
         data:
           command: "set bereder to off"
-      - action: persistent_notification.create
-        data:
-          title: Frostvakt bod – bereder av
-          message: >
-            Temperatur i bod er over {{ states('input_number.bod_frostvakt_temp_av') }}°C igjen – varmtvannsbereder er skrudd av.
-            (Sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }}°C,
-            Sensor 2: {{ states('sensor.bod_temperatur') }}°C)
+      - if:
+          - condition: template
+            value_template: "{{ trigger.platform != 'homeassistant' }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: Frostvakt bod – bereder av
+              message: >
+                Temperatur i bod er over {{ states('input_number.bod_frostvakt_temp_av') }}°C igjen – varmtvannsbereder er skrudd av.
+                (Sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }}°C,
+                Sensor 2: {{ states('sensor.bod_temperatur') }}°C)
     mode: single

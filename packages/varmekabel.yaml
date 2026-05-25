@@ -101,6 +101,16 @@ automation:
         from:
           - unavailable
           - unknown
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: sensor.ute_netatmo_korr
+            state:
+              - unavailable
+              - unknown
     actions:
       - choose:
           - conditions:
