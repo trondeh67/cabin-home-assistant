@@ -159,6 +159,14 @@ forlat_hytta:
     - action: notify.notify
       data:
         message: "Mill: avreise – {{ states('input_number.forlat_mill_temp') | int }}°C"
+    - action: input_boolean.turn_off
+      target:
+        entity_id:
+          - input_boolean.lufting_aktiv
+          - input_boolean.lufting_daikin_var_pa
+          - input_boolean.lufting_mill_var_pa
+          - input_boolean.lufting_bad_aktiv
+          - input_boolean.lufting_gang_aktiv
     - action: input_select.select_option
       target:
         entity_id: input_select.hytte_status
