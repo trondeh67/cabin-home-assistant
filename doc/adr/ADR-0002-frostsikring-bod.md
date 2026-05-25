@@ -86,3 +86,24 @@ Terskelrekkefølge ved synkende temperatur:
   tilpasningsdyktig uten kodeendringer
 - Logikken er deaktivert under aktiv bruk —
   ingen konflikt med Sikom-styring
+
+## Implementasjonsnotat: oppstartsatferd
+
+HA fyrer `numeric_state`-triggere når en sensor går fra
+`unavailable` til en numerisk verdi (recorder-restore ved
+oppstart). Dette er ikke en ekte terskelkryssing, men HA
+kan ikke skille de to tilfellene via triggerkonfigurasjon
+(`for:`-varighet hjelper ikke — timeren starter fra
+overgangsøyeblikket, og restore skjer typisk ~1 minutt
+etter oppstart).
+
+**Valgt løsning:** `bereder_av`-automatiseringen sjekker
+`trigger.from_state.state not in ['unavailable', 'unknown']`
+før varselet sendes. Sikom-kommandoen sendes uansett
+(idempotent). Varselet undertrykkes kun ved restore.
+
+**Konsekvens:** `bereder_av` har ikke `homeassistant: start`-trigger.
+Dersom HA krasjer akkurat idet bereder skulle slukkes, og
+boden er varm ved neste oppstart, vil bereder stå på til
+temperaturen igjen synker under 10°C og stiger over 12°C.
+Akseptert risiko — Verisure varsler uavhengig ved 9°C.
