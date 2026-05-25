@@ -25,6 +25,10 @@ input_boolean:
     name: Lufting – bad i eco-modus pga åpen dør
     icon: mdi:door-open
 
+  lufting_gang_aktiv:
+    name: Lufting – gang i eco-modus pga åpen ytterdør
+    icon: mdi:door-open
+
 automation:
   - id: lufting_stopp_varme
     alias: Lufting – stans varme ved åpen dør
@@ -200,3 +204,56 @@ automation:
         data:
           title: Lufting bad avsluttet
           message: Terrassedør bad lukket – gulvvarme tilbake til comfort.
+
+  - id: lufting_gang_eco
+    alias: Lufting gang – sett eco ved åpen ytterdør
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.inngangsdor_apning
+        to: 'on'
+        for:
+          minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.lufting_gang_aktiv
+        state: 'off'
+      - condition: state
+        entity_id: input_select.hytte_status
+        state: ankommet
+    actions:
+      - action: google_assistant_sdk.send_text_command
+        data:
+          command: "set gang to eco mode"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.lufting_gang_aktiv
+      - action: notify.notify
+        data:
+          title: Lufting gang pågår
+          message: >-
+            Ytterdør åpen i {{ states('input_number.lufting_apen_tid') | int }} min
+            – gulvvarme gang satt til eco.
+
+  - id: lufting_gang_comfort
+    alias: Lufting gang – tilbake til comfort når ytterdør lukkes
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.inngangsdor_apning
+        to: 'off'
+    conditions:
+      - condition: state
+        entity_id: input_boolean.lufting_gang_aktiv
+        state: 'on'
+    actions:
+      - action: google_assistant_sdk.send_text_command
+        data:
+          command: "set gang to comfort mode"
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.lufting_gang_aktiv
+      - action: notify.notify
+        data:
+          title: Lufting gang avsluttet
+          message: Ytterdør lukket – gulvvarme gang tilbake til comfort.

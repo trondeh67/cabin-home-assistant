@@ -105,6 +105,16 @@ cards:
               icon: mdi:door-open
               icon_color: orange
               content: "Bad: lufter"
+          - type: conditional
+            conditions:
+              - entity: input_boolean.lufting_gang_aktiv
+                state: 'on'
+            chip:
+              type: template
+              entity: input_boolean.lufting_gang_aktiv
+              icon: mdi:door-open
+              icon_color: orange
+              content: "Gang: lufter"
       # KLIMA – kompakt styring + graf
       - type: custom:mushroom-title-card
         title: Klima stue
