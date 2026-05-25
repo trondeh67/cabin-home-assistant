@@ -44,6 +44,9 @@ automation:
       - condition: state
         entity_id: input_boolean.lufting_aktiv
         state: 'off'
+      - condition: state
+        entity_id: input_select.hytte_status
+        state: ankommet
     actions:
       - if:
           - condition: state
@@ -158,6 +161,9 @@ automation:
       - condition: state
         entity_id: input_boolean.lufting_bad_aktiv
         state: 'off'
+      - condition: state
+        entity_id: input_select.hytte_status
+        state: ankommet
     actions:
       - action: google_assistant_sdk.send_text_command
         data:
