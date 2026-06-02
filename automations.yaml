@@ -240,11 +240,13 @@
         message: "Mill: forhåndsoppvarming startet – {{ states('input_number.ankomst_mill_temp') | int }}°C"
   mode: single
 - id: 'ankomst_reset_default_tidspunkt'
-  alias: Ankomst – sett standard ankomsttidspunkt ved oppstart
+  alias: Ankomst – sett standard ankomsttidspunkt ved oppstart og daglig
   description: ''
   triggers:
     - platform: homeassistant
       event: start
+    - platform: time
+      at: "00:01:00"
   conditions:
     - condition: template
       value_template: >
