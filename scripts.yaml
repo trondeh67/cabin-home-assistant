@@ -65,9 +65,8 @@ lys_normal:
   mode: single
   sequence:
   - if:
-      - condition: state
-        entity_id: sun.sun
-        state: below_horizon
+      - condition: template
+        value_template: "{{ not is_state('sun.sun', 'above_horizon') }}"
     then:
       - action: script.turn_on
         target:
