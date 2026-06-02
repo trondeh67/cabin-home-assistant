@@ -283,6 +283,25 @@
       data:
         option: ankommet
   mode: single
+- id: 'ankomst_ledig_rull_til_neste_fredag'
+  alias: Ankomst – rull til neste fredag når ledig og tidspunkt passerer
+  description: ''
+  triggers:
+    - platform: time
+      at: input_datetime.ankomst_tidspunkt
+  conditions:
+    - condition: state
+      entity_id: input_select.hytte_status
+      state: ledig
+  actions:
+    - action: input_datetime.set_datetime
+      target:
+        entity_id: input_datetime.ankomst_tidspunkt
+      data:
+        datetime: >
+          {% set days = ((4 - now().weekday()) % 7) or 7 %}
+          {{ (now().date() + timedelta(days=days)).strftime('%Y-%m-%d') }} 19:00:00
+  mode: single
 - id: 'lys_rundt_tv_scene_sync'
   alias: TV-lys – synkroniser med scener
   description: ''
