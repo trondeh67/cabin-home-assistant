@@ -1,0 +1,313 @@
+# Stue-temperatur – sensorfusjon Netatmo + Sensibo
+#
+# Sensibo har to temperaturkilder:
+#  - climate.tjukktommern (current_temperature-attributt) – Air-enheten,
+#    nettdrevet. Har ingen egen sensor.-entitet, kun climate-attributtet.
+#  - sensor.tjukktommern_motion_sensor_temperatur – romsensoren, batteridrevet.
+# En kilde regnes som frisk når den har en numerisk verdi og entiteten er
+# oppdatert innen input_number.stue_sensibo_maks_alder. Kilder som er
+# utilgjengelige eller har frosset fast utelates fra fusjonen til de er tilbake.
+# Faller begge Sensibo-kilder ut, kjører sensor.stue_temperatur_virtuell videre
+# på Netatmo alene i stedet for å bli unavailable.
+#
+# Flyttet hit fra configuration.yaml – entity-ID-ene for Netatmo er uendret.
+
+input_number:
+  stue_sensibo_maks_alder:
+    name: Stue Sensibo – maks alder på måling
+    min: 0.5
+    max: 24
+    step: 0.5
+    initial: 2
+    mode: box
+    unit_of_measurement: h
+    icon: mdi:timer-alert
+
+input_boolean:
+  # Latcher varselet slik at helsesjekken ikke gjentar seg hvert 5. minutt,
+  # og slik at "tilbake"-varselet bare sendes når det faktisk var et utfall.
+  stue_sensibo_air_dod:
+    name: Stue Sensibo Air – rapporterer ikke
+    icon: mdi:thermometer-off
+  stue_sensibo_romsensor_dod:
+    name: Stue Sensibo romsensor – rapporterer ikke
+    icon: mdi:thermometer-off
+
+template:
+  - sensor:
+      # Snitt av de Sensibo-kildene som faktisk rapporterer. Templaten
+      # inneholder now() og re-evalueres derfor hvert minutt, slik at en
+      # fastfrosset kilde faller ut av snittet uten egen trigger.
+      - name: "Stue Sensibo (kombinert)"
+        unique_id: stue_sensibo_combined
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >
+          {% set maks = states('input_number.stue_sensibo_maks_alder') | float(2) * 3600 %}
+          {% set ns = namespace(vals=[]) %}
+          {% set air_ent = states['climate.tjukktommern'] %}
+          {% set air = air_ent.attributes.get('current_temperature') if air_ent else none %}
+          {% if air is not none and air | is_number
+                and (now() - air_ent.last_updated).total_seconds() < maks %}
+            {% set ns.vals = ns.vals + [air | float] %}
+          {% endif %}
+          {% set rom_ent = states['sensor.tjukktommern_motion_sensor_temperatur'] %}
+          {% if rom_ent and rom_ent.state | is_number
+                and (now() - rom_ent.last_updated).total_seconds() < maks %}
+            {% set ns.vals = ns.vals + [rom_ent.state | float] %}
+          {% endif %}
+          {{ (ns.vals | sum / ns.vals | count) if ns.vals else none }}
+        attributes:
+          air_in: "{{ state_attr('climate.tjukktommern', 'current_temperature') }}"
+          romsensor_in: "{{ states('sensor.tjukktommern_motion_sensor_temperatur') }}"
+          maks_alder_h: "{{ states('input_number.stue_sensibo_maks_alder') }}"
+          kilder_friske: >
+            {% set maks = states('input_number.stue_sensibo_maks_alder') | float(2) * 3600 %}
+            {% set ns = namespace(ids=[]) %}
+            {% set air_ent = states['climate.tjukktommern'] %}
+            {% set air = air_ent.attributes.get('current_temperature') if air_ent else none %}
+            {% if air is not none and air | is_number
+                  and (now() - air_ent.last_updated).total_seconds() < maks %}
+              {% set ns.ids = ns.ids + ['climate.tjukktommern (current_temperature)'] %}
+            {% endif %}
+            {% set rom_ent = states['sensor.tjukktommern_motion_sensor_temperatur'] %}
+            {% if rom_ent and rom_ent.state | is_number
+                  and (now() - rom_ent.last_updated).total_seconds() < maks %}
+              {% set ns.ids = ns.ids + ['sensor.tjukktommern_motion_sensor_temperatur'] %}
+            {% endif %}
+            {{ ns.ids | join(', ') }}
+
+      - name: "Stue temperatur (virtuell)"
+        unique_id: stue_temp_virtual
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        # Én frisk kilde er nok – sensoren skal ikke dø av at ett batteri gjør det
+        availability: >
+          {{ has_value('sensor.tjukktommern_inne_temperatur')
+              or has_value('sensor.stue_sensibo_kombinert') }}
+        state: >
+          {# Råverdier #}
+          {% set net_s = states('sensor.tjukktommern_inne_temperatur') %}
+          {% set sens_s = states('sensor.stue_sensibo_kombinert') %}
+
+          {% set netatmo_raw = net_s|float if net_s|is_number else none %}
+          {% set sensibo_raw = sens_s|float if sens_s|is_number else none %}
+
+          {# Glattet STATE fra statistics; fall tilbake til rå #}
+          {% set netatmo = states('sensor.stue_netatmo_30_min_snitt') | float(default=netatmo_raw) %}
+          {% set sensibo = states('sensor.stue_sensibo_30_min_snitt') | float(default=sensibo_raw) %}
+
+          {% if sensibo_raw is none %}
+            {# Ingen Sensibo-kilde rapporterer – kjør på Netatmo alene #}
+            {{ netatmo }}
+          {% elif netatmo_raw is none %}
+            {# Netatmo borte – kjør på Sensibo alene #}
+            {{ sensibo }}
+          {% else %}
+            {# Outlier-vern #}
+            {% set diff = (netatmo - sensibo) | abs %}
+
+            {# Kontekst (sol og fyring) #}
+            {% set sun_elev = state_attr('sun.sun','elevation') | float(-90) %}
+            {% set hour = now().hour %}
+            {% set morning_sun = (7 <= hour <= 11) and (sun_elev > 5) %}
+            {% set slope = states('sensor.stue_sensibo_stigningshastighet') | float(0) %}
+            {% set early_fire = slope >= 1.0 %}
+
+            {# Basis-vekter #}
+            {% set w_netatmo = 0.35 %}
+            {% set w_sensibo = 0.65 %}
+
+            {# Justeringer #}
+            {% if morning_sun %}
+              {% set w_netatmo = 0.20 %}
+              {% set w_sensibo = 0.80 %}
+            {% endif %}
+            {% if early_fire %}
+              {% set w_netatmo = w_netatmo * 0.7 %}
+              {% set w_sensibo = w_sensibo * 1.1 %}
+            {% endif %}
+
+            {# Normaliser #}
+            {% set wsum = w_netatmo + w_sensibo %}
+            {% set w_netatmo = w_netatmo / wsum %}
+            {% set w_sensibo = w_sensibo / wsum %}
+
+            {# Resultat (ingen avrunding -> jevnere graf) #}
+            {% if diff > 3 %}
+              {{ ((netatmo + sensibo) / 2) }}
+            {% else %}
+              {{ (w_netatmo * netatmo + w_sensibo * sensibo) }}
+            {% endif %}
+          {% endif %}
+        attributes:
+          netatmo_in: "{{ states('sensor.tjukktommern_inne_temperatur') }}"
+          sensibo_in: "{{ states('sensor.stue_sensibo_kombinert') }}"
+          sensibo_air_in: "{{ state_attr('climate.tjukktommern', 'current_temperature') }}"
+          sensibo_romsensor_in: "{{ states('sensor.tjukktommern_motion_sensor_temperatur') }}"
+          sensibo_kilder_friske: >
+            {{ state_attr('sensor.stue_sensibo_kombinert', 'kilder_friske') }}
+          netatmo_used: "{{ states('sensor.stue_netatmo_30_min_snitt') or states('sensor.tjukktommern_inne_temperatur') }}"
+          sensibo_used: "{{ states('sensor.stue_sensibo_30_min_snitt') or states('sensor.stue_sensibo_kombinert') }}"
+          kilder_i_bruk: >
+            {% set net = has_value('sensor.tjukktommern_inne_temperatur') %}
+            {% set sens = has_value('sensor.stue_sensibo_kombinert') %}
+            {% if net and sens %}netatmo+sensibo
+            {%- elif net %}kun netatmo
+            {%- elif sens %}kun sensibo
+            {%- else %}ingen
+            {%- endif %}
+          diff_abs: >
+            {{ ((states('sensor.tjukktommern_inne_temperatur')|float(0)) -
+                (states('sensor.stue_sensibo_kombinert')|float(0))) | abs | round(2) }}
+          sensibo_slope_c_per_h: "{{ states('sensor.stue_sensibo_stigningshastighet') }}"
+          morning_sun: "{{ (7 <= now().hour <= 11) and (state_attr('sun.sun','elevation')|float(-90) > 5) }}"
+          weights: >
+            {%- set sun_elev = state_attr('sun.sun','elevation') | float(-90) -%}
+            {%- set hour = now().hour -%}
+            {%- set morning_sun = (7 <= hour <= 11) and (sun_elev > 5) -%}
+            {%- set slope = states('sensor.stue_sensibo_stigningshastighet') | float(0) -%}
+            {%- set early_fire = slope >= 1.0 -%}
+            {%- set wn = 0.35 -%}
+            {%- set ws = 0.65 -%}
+            {%- if morning_sun -%}
+              {%- set wn = 0.20 -%}
+              {%- set ws = 0.80 -%}
+            {%- endif -%}
+            {%- if early_fire -%}
+              {%- set wn = wn * 0.7 -%}
+              {%- set ws = ws * 1.1 -%}
+            {%- endif -%}
+            {%- set wsum = wn + ws -%}
+            {{ {'netatmo': (wn/wsum)|round(2), 'sensibo': (ws/wsum)|round(2)} }}
+
+sensor:
+  # --- Glatting (30 min) -> STATE = mean ---
+  - platform: statistics
+    name: "Stue Netatmo (30 min snitt)"
+    entity_id: sensor.tjukktommern_inne_temperatur
+    max_age:
+      minutes: 30
+    precision: 3
+    state_characteristic: mean
+
+  - platform: statistics
+    name: "Stue Sensibo (30 min snitt)"
+    entity_id: sensor.stue_sensibo_kombinert
+    max_age:
+      minutes: 30
+    precision: 3
+    state_characteristic: mean
+
+  # --- Rask stigning (°C/h) for å detektere tidlig ovnsfyring ---
+  - platform: derivative
+    name: "Stue Sensibo stigningshastighet"
+    source: sensor.stue_sensibo_kombinert
+    unit_time: h
+    time_window: "00:15:00"
+    round: 2
+
+automation:
+  - id: stue_sensibo_helsesjekk
+    alias: Stue Sensibo – varsle når temperaturkilde slutter å rapportere
+    description: >
+      Flagger og varsler en Sensibo-temperaturkilde som ikke har oppdatert seg
+      innen input_number.stue_sensibo_maks_alder – enten fordi den er
+      utilgjengelig (tomt batteri) eller fordi verdien har frosset fast.
+      Varsler også når kilden er tilbake.
+    triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions: []
+    actions:
+      - repeat:
+          for_each:
+            # Air-kilden er et attributt på climate-entiteten, ikke en egen
+            # sensor.-entitet – "attributt" styrer hvordan verdi/alder leses.
+            - entity: climate.tjukktommern
+              attributt: current_temperature
+              navn: Sensibo Air (stue)
+              flagg: input_boolean.stue_sensibo_air_dod
+            - entity: sensor.tjukktommern_motion_sensor_temperatur
+              navn: Sensibo romsensor (batteri)
+              flagg: input_boolean.stue_sensibo_romsensor_dod
+          sequence:
+            - variables:
+                verdi: >-
+                  {%- set ent = states[repeat.item.entity] -%}
+                  {%- if ent is none -%} None
+                  {%- elif repeat.item.attributt -%} {{ ent.attributes.get(repeat.item.attributt) }}
+                  {%- else -%} {{ ent.state }}
+                  {%- endif -%}
+                # Alder på siste oppdatering av ENTITETEN (ikke attributtet
+                # spesifikt – HA holder ikke egne tidsstempler per attributt).
+                # For climate.tjukktommern kan dette gjøre en fastfrosset
+                # temperatur se friskere ut enn den er, dersom andre
+                # attributter (f.eks. luftfuktighet) oppdateres i mellomtiden.
+                # Går kilden unavailable, er last_updated tidspunktet den
+                # forsvant – terskelen fungerer dermed som karantenetid og
+                # hindrer varsel ved korte glipp.
+                alder_h: >-
+                  {%- set ent = states[repeat.item.entity] -%}
+                  {%- if ent is not none -%}
+                    {{ ((now() - ent.last_updated).total_seconds() / 3600) | round(1) }}
+                  {%- else -%} 0
+                  {%- endif -%}
+                maks_h: "{{ states('input_number.stue_sensibo_maks_alder') | float(2) }}"
+                tag: "{{ repeat.item.flagg | replace('input_boolean.', '') }}"
+            - choose:
+                # Kilden finnes, men har vært stille for lenge – og er ikke
+                # varslet ennå
+                - conditions:
+                    - condition: template
+                      value_template: >
+                        {{ states[repeat.item.entity] is not none
+                           and alder_h | float(0) >= maks_h | float(2)
+                           and is_state(repeat.item.flagg, 'off') }}
+                  sequence:
+                    - action: input_boolean.turn_on
+                      target:
+                        entity_id: "{{ repeat.item.flagg }}"
+                    - action: notify.notify
+                      data:
+                        title: "Stue: temperaturkilde borte"
+                        message: >
+                          {{ repeat.item.navn }} har ikke rapportert på
+                          {{ alder_h }} t ({{ verdi }}).
+                          Virtuell stuetemperatur kjører videre uten den.
+                        data:
+                          tag: "{{ tag }}"
+                    - action: persistent_notification.create
+                      data:
+                        notification_id: "{{ tag }}"
+                        title: "Stue: temperaturkilde borte"
+                        message: >
+                          {{ repeat.item.navn }} (`{{ repeat.item.entity }}`)
+                          har ikke rapportert på {{ alder_h }} t.
+                          Sjekk batteri/tilkobling. Kilden utelates fra
+                          sensor.stue_temperatur_virtuell til den er tilbake.
+                # Kilden rapporterer igjen etter et varslet utfall
+                - conditions:
+                    - condition: template
+                      value_template: >
+                        {{ (verdi | is_number)
+                           and alder_h | float(0) < maks_h | float(2)
+                           and is_state(repeat.item.flagg, 'on') }}
+                  sequence:
+                    - action: input_boolean.turn_off
+                      target:
+                        entity_id: "{{ repeat.item.flagg }}"
+                    - action: notify.notify
+                      data:
+                        title: "Stue: temperaturkilde tilbake"
+                        message: >
+                          {{ repeat.item.navn }} rapporterer igjen
+                          ({{ verdi }} °C).
+                        data:
+                          tag: "{{ tag }}"
+                    - action: persistent_notification.dismiss
+                      data:
+                        notification_id: "{{ tag }}"
+    mode: single

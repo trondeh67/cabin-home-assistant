@@ -49,7 +49,7 @@ If push is rejected, run `git pull --rebase` first. Snapshot commits (`addons sn
 
 | File / Directory | Purpose |
 |---|---|
-| `configuration.yaml` | Main HA config: platform setup, HTTP, template sensors, package includes |
+| `configuration.yaml` | Main HA config: platform setup, HTTP, template sensors (system versions, outdoor temps), package includes |
 | `automations.yaml` | All automations (light triggers, alarm reactions, MQTT buttons) |}
 | `scripts.yaml` | Reusable scripts: all-lights-off with xComfort retries, scene restoration, cabin arrival/departure heating control |
 | `scenes.yaml` | Lighting scenes per room (~1300 lines, Norwegian room names) |
@@ -91,6 +91,7 @@ Files in `packages/` are complete, self-contained feature slices — each define
 | `varmekabel.yaml` | Controls outdoor frost protection heating cable (heat pump drainage) via `switch.ute_varmekabel_varmepumpe` based on outdoor temperature. Thresholds configurable via `input_number.varmekabel_temp_pa` (+2°C) and `input_number.varmekabel_temp_av` (+4°C). Locks cable ON if `sensor.ute_netatmo_korr` becomes unavailable. |
 | `hytte_avreise.yaml` | Varmestyring for hytta — se [ADR-0001](doc/adr/ADR-0001-oppvarming-forhåndsstyring.md). Definerer `input_select.hytte_status` (ledig/planlagt/ankommet) og alle `input_number`/`input_datetime`-hjelpere. Scripts lever i `scripts.yaml`. Ingen `initial:` — tilstand gjenopprettes fra recorder. |
 | `bod_frostvakt.yaml` | Frostsikring av bod — se [ADR-0002](doc/adr/ADR-0002-frostsikring-bod.md). Aktiv kun i `ledig`-modus. Terskelentiteter: `input_number.bod_frostvakt_temp_pa` / `bod_frostvakt_temp_av`. Sensorer: `sensor.bod_temperaturmaler_temperature` og `sensor.bod_temperatur`. |
+| `stue_temperatur.yaml` | Sensorfusjon for stuetemperatur (Netatmo + Sensibo Air + Sensibo romsensor), glatting/derivat og helsesjekk av Sensibo-kildene. Se [Temperature Sensor Fusion](#temperature-sensor-fusion-packagesstue_temperaturyaml). Terskel: `input_number.stue_sensibo_maks_alder`. |
 | `lufting_stopp.yaml` | Stanser Daikin og Mill (`climate.turn_off`) når terrassedør (`binary_sensor.terrassedor_kjokken_apning`) eller inngangsdør (`binary_sensor.inngangsdor_apning`) har stått åpen i `input_number.lufting_apen_tid` minutter (default 5). Gjenopptar varmen med bevart setpunkt når begge dørene lukkes. Sender også Sikom bad til eco (`binary_sensor.terrassedor_bad_apning`) og gang til eco (`binary_sensor.inngangsdor_apning`) — tilbake til comfort når dørene lukkes. Alle fire automations krever `hytte_status = ankommet`. Viser rom-spesifikke piller på mobil via `input_boolean.lufting_aktiv/lufting_bad_aktiv/lufting_gang_aktiv`. |
 
 ### Lovelace Dashboards
@@ -104,16 +105,29 @@ The Mobil view contains:
 - Scene buttons + active lights grouped by room (Stue → Gang → Kjøkken → Spisestue → Vindfang) — romlabels vises kun når minst ett lys er på i rommet (tittel er del av `auto-entities` grid-kortet med `show_empty: false`)
 - Open doors/windows (auto-hidden when none open)
 
-`lovelace/hytte/temperatur_innstillinger.yaml` is a separate settings tab (only visible to a specific user). It contains sliders for departure/arrival temperatures (Daikin + Mill), pre-heating lead times (Varmepumpe/Sikom/Mill), planned start times, varmekabel drainage thresholds, and bod frost protection thresholds.
+`lovelace/hytte/temperatur_innstillinger.yaml` is a separate settings tab (only visible to a specific user). It contains sliders for departure/arrival temperatures (Daikin + Mill), pre-heating lead times (Varmepumpe/Sikom/Mill), planned start times, varmekabel drainage thresholds, bod frost protection thresholds, and the Sensibo source-age threshold with the two health flags.
 
-### Temperature Sensor Fusion (`configuration.yaml`)
+### Temperature Sensor Fusion (`packages/stue_temperatur.yaml`)
 
 A virtual stue temperature sensor (`sensor.stue_temperatur_virtuell`) blends Netatmo and Sensibo with context-aware weights:
 - Morning sun (7–11 AM, sun elevation > 5°): Sensibo 80% / Netatmo 20%
 - Rapid heating detected (rate ≥ 1°C/h): shifts weight further to Sensibo
 - Fallback to simple average when sensors diverge > 3°C
+- Single-source operation: if all Sensibo sources drop out the sensor runs on Netatmo alone (and vice versa) — it only goes `unavailable` when every source is gone
 
-The virtual outdoor temperature (`sensor.ute_temperatur_virtuell`) is a passthrough of `sensor.ute_netatmo_korr` only — Daikin outdoor was removed because the heat pump's operation causes unreliable readings in cold weather.
+**Sensibo has two temperature sources**, combined in `sensor.stue_sensibo_kombinert` (mean of the healthy ones):
+- `climate.tjukktommern` (`current_temperature` attribute) — Sensibo Air control unit, mains-powered. There is no separate `sensor.*` entity for it — the AC unit's own reading is only exposed as this climate attribute.
+- `sensor.tjukktommern_motion_sensor_temperatur` — Sensibo room sensor, **battery-powered**
+
+A source counts as healthy when it has a numeric value that was updated within `input_number.stue_sensibo_maks_alder` (default 2 h). This covers both failure modes: `unavailable` (dead battery) and a frozen value from the Sensibo cloud. Because the freshness template uses `now()`, HA re-renders it every minute — no trigger needed.
+
+Caveat: freshness for the Air source is tracked via `climate.tjukktommern`'s entity-level `last_updated`, not an attribute-specific timestamp (HA doesn't have those). If the integration keeps rewriting other attributes (e.g. humidity) while `current_temperature` itself is stuck, the source can look "fresh" for up to one more threshold period after it actually died. Accepted tradeoff — no attribute-level staleness detection exists in HA templating.
+
+The `statistics` (30 min mean) and `derivative` sensors read `sensor.stue_sensibo_kombinert`, not the room sensor directly. A source dropping out therefore causes a small step in the combined value; the 15-minute derivative window smooths it, but a large step can briefly look like `early_fire` in the weighting.
+
+**Watchdog:** `automation stue_sensibo_helsesjekk` runs every 5 minutes and sends `notify.notify` + a persistent notification the first time a source exceeds the age threshold, latched via `input_boolean.stue_sensibo_air_dod` / `stue_sensibo_romsensor_dod` so it notifies once, not every 5 minutes. When the source reports again it sends a recovery notification and dismisses the persistent one. A source whose entity does not exist at all is skipped — that avoids false alarms during HA startup. Note that after an HA restart `last_updated` resets to the startup time, so a source that is *frozen but still numeric* will look healthy for one threshold period before being flagged again.
+
+The virtual outdoor temperature (`sensor.ute_temperatur_virtuell`, still in `configuration.yaml`) is a passthrough of `sensor.ute_netatmo_korr` only — Daikin outdoor was removed because the heat pump's operation causes unreliable readings in cold weather.
 
 ### Cabin Heating Control (Avreise/Ankomst)
 

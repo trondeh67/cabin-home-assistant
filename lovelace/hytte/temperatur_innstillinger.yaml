@@ -62,6 +62,20 @@ cards:
             name: Slå av over
 
       - type: custom:mushroom-title-card
+        title: Stue temperaturkilder (Sensibo)
+      - type: entities
+        entities:
+          - entity: input_number.stue_sensibo_maks_alder
+            name: Varsle når kilde er stille i
+          - entity: input_boolean.stue_sensibo_air_dod
+            name: Air rapporterer ikke
+          - entity: input_boolean.stue_sensibo_romsensor_dod
+            name: Romsensor rapporterer ikke
+          - entity: sensor.stue_sensibo_kombinert
+            name: Sensibo kombinert
+            secondary_info: last-changed
+
+      - type: custom:mushroom-title-card
         title: Lufting – åpen dør stanser varme
       - type: entities
         entities:
