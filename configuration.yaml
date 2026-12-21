@@ -2,7 +2,6 @@
 default_config:
 
 lovelace:
-  mode: storage
   dashboards:
     tjukktommern-dashboard:
       mode: yaml
