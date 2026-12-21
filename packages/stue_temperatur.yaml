@@ -4,9 +4,12 @@
 #  - climate.tjukktommern (current_temperature-attributt) – Air-enheten,
 #    nettdrevet. Har ingen egen sensor.-entitet, kun climate-attributtet.
 #  - sensor.tjukktommern_motion_sensor_temperatur – romsensoren, batteridrevet.
-# En kilde regnes som frisk når den har en numerisk verdi og entiteten er
-# oppdatert innen input_number.stue_sensibo_maks_alder. Kilder som er
-# utilgjengelige eller har frosset fast utelates fra fusjonen til de er tilbake.
+# En kilde regnes som frisk når den har en numerisk verdi, har rapportert
+# (last_reported) innen input_number.stue_sensibo_maks_alder, og verdien har
+# endret seg (last_updated) innen 4 × den grensen. last_reported alene ville
+# ikke fange en fastfrosset verdi; last_updated alene ga falske alarmer når
+# temperaturen sto stille. Kilder som er utilgjengelige eller har frosset fast
+# utelates fra fusjonen til de er tilbake.
 # Faller begge Sensibo-kilder ut, kjører sensor.stue_temperatur_virtuell videre
 # på Netatmo alene i stedet for å bli unavailable.
 #
@@ -48,12 +51,14 @@ template:
           {% set air_ent = states['climate.tjukktommern'] %}
           {% set air = air_ent.attributes.get('current_temperature') if air_ent else none %}
           {% if air is not none and air | is_number
-                and (now() - air_ent.last_updated).total_seconds() < maks %}
+                and (now() - air_ent.last_reported).total_seconds() < maks
+                and (now() - air_ent.last_updated).total_seconds() < maks * 4 %}
             {% set ns.vals = ns.vals + [air | float] %}
           {% endif %}
           {% set rom_ent = states['sensor.tjukktommern_motion_sensor_temperatur'] %}
           {% if rom_ent and rom_ent.state | is_number
-                and (now() - rom_ent.last_updated).total_seconds() < maks %}
+                and (now() - rom_ent.last_reported).total_seconds() < maks
+                and (now() - rom_ent.last_updated).total_seconds() < maks * 4 %}
             {% set ns.vals = ns.vals + [rom_ent.state | float] %}
           {% endif %}
           {{ (ns.vals | sum / ns.vals | count) if ns.vals else none }}
@@ -67,12 +72,14 @@ template:
             {% set air_ent = states['climate.tjukktommern'] %}
             {% set air = air_ent.attributes.get('current_temperature') if air_ent else none %}
             {% if air is not none and air | is_number
-                  and (now() - air_ent.last_updated).total_seconds() < maks %}
+                  and (now() - air_ent.last_reported).total_seconds() < maks
+                and (now() - air_ent.last_updated).total_seconds() < maks * 4 %}
               {% set ns.ids = ns.ids + ['climate.tjukktommern (current_temperature)'] %}
             {% endif %}
             {% set rom_ent = states['sensor.tjukktommern_motion_sensor_temperatur'] %}
             {% if rom_ent and rom_ent.state | is_number
-                  and (now() - rom_ent.last_updated).total_seconds() < maks %}
+                  and (now() - rom_ent.last_reported).total_seconds() < maks
+                and (now() - rom_ent.last_updated).total_seconds() < maks * 4 %}
               {% set ns.ids = ns.ids + ['sensor.tjukktommern_motion_sensor_temperatur'] %}
             {% endif %}
             {{ ns.ids | join(', ') }}
@@ -240,30 +247,36 @@ automation:
                   {%- elif repeat.item.attributt -%} {{ ent.attributes.get(repeat.item.attributt) }}
                   {%- else -%} {{ ent.state }}
                   {%- endif -%}
-                # Alder på siste oppdatering av ENTITETEN (ikke attributtet
-                # spesifikt – HA holder ikke egne tidsstempler per attributt).
-                # For climate.tjukktommern kan dette gjøre en fastfrosset
-                # temperatur se friskere ut enn den er, dersom andre
-                # attributter (f.eks. luftfuktighet) oppdateres i mellomtiden.
-                # Går kilden unavailable, er last_updated tidspunktet den
-                # forsvant – terskelen fungerer dermed som karantenetid og
-                # hindrer varsel ved korte glipp.
-                alder_h: >-
+                # Hvorfor kilden regnes som død – tom streng = frisk. Tre
+                # feilmåter (G = stue_sensibo_maks_alder):
+                #  - ingen rapport på G timer (last_reported)
+                #  - uten tallverdi i G timer (last_changed), f.eks.
+                #    unavailable – G fungerer som karantenetid ved korte glipp
+                #  - samme verdi i 4 × G timer (last_updated) – frosset i
+                #    skyen. Bare last_updated ga falske alarmer når
+                #    temperaturen sto stille.
+                # HA har ikke tidsstempler per attributt, så for
+                # climate.tjukktommern gjelder tidsstemplene hele entiteten.
+                arsak: >-
                   {%- set ent = states[repeat.item.entity] -%}
+                  {%- set maks = states('input_number.stue_sensibo_maks_alder') | float(2) -%}
                   {%- if ent is not none -%}
-                    {{ ((now() - ent.last_updated).total_seconds() / 3600) | round(1) }}
-                  {%- else -%} 0
+                    {%- set rapport_h = ((now() - ent.last_reported).total_seconds() / 3600) | round(1) -%}
+                    {%- set tilstand_h = ((now() - ent.last_changed).total_seconds() / 3600) | round(1) -%}
+                    {%- set endret_h = ((now() - ent.last_updated).total_seconds() / 3600) | round(1) -%}
+                    {%- if rapport_h >= maks -%} har ikke rapportert på {{ rapport_h }} t
+                    {%- elif not (verdi | is_number) and tilstand_h >= maks -%} har vært uten verdi ({{ verdi }}) i {{ tilstand_h }} t
+                    {%- elif endret_h >= maks * 4 -%} har vist samme verdi ({{ verdi }} °C) i {{ endret_h }} t
+                    {%- endif -%}
                   {%- endif -%}
-                maks_h: "{{ states('input_number.stue_sensibo_maks_alder') | float(2) }}"
                 tag: "{{ repeat.item.flagg | replace('input_boolean.', '') }}"
             - choose:
-                # Kilden finnes, men har vært stille for lenge – og er ikke
-                # varslet ennå
+                # Kilden har sviktet – og er ikke varslet ennå. Finnes ikke
+                # entiteten (f.eks. under oppstart), er arsak tom.
                 - conditions:
                     - condition: template
                       value_template: >
-                        {{ states[repeat.item.entity] is not none
-                           and alder_h | float(0) >= maks_h | float(2)
+                        {{ arsak | length > 0
                            and is_state(repeat.item.flagg, 'off') }}
                   sequence:
                     - action: input_boolean.turn_on
@@ -273,8 +286,7 @@ automation:
                       data:
                         title: "Stue: temperaturkilde borte"
                         message: >
-                          {{ repeat.item.navn }} har ikke rapportert på
-                          {{ alder_h }} t ({{ verdi }}).
+                          {{ repeat.item.navn }} {{ arsak }}.
                           Virtuell stuetemperatur kjører videre uten den.
                         data:
                           tag: "{{ tag }}"
@@ -284,7 +296,7 @@ automation:
                         title: "Stue: temperaturkilde borte"
                         message: >
                           {{ repeat.item.navn }} (`{{ repeat.item.entity }}`)
-                          har ikke rapportert på {{ alder_h }} t.
+                          {{ arsak }}.
                           Sjekk batteri/tilkobling. Kilden utelates fra
                           sensor.stue_temperatur_virtuell til den er tilbake.
                 # Kilden rapporterer igjen etter et varslet utfall
@@ -292,7 +304,7 @@ automation:
                     - condition: template
                       value_template: >
                         {{ (verdi | is_number)
-                           and alder_h | float(0) < maks_h | float(2)
+                           and arsak | length == 0
                            and is_state(repeat.item.flagg, 'on') }}
                   sequence:
                     - action: input_boolean.turn_off
