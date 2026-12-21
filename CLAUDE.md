@@ -210,7 +210,7 @@ MQTT device triggers for xComfort buttons use `domain: mqtt` with `device_id` �
 
 **Workaround:** The automation `lys_rundt_tv_scene_sync` (`automations.yaml`) triggers on state changes of the relevant scene entities and sends explicit `light.turn_on` / `light.turn_off` calls, bypassing the state-comparison logic.
 
-- **On:** `stue_alt_pa`, `stue_dag`, `stue_normal`, `stue_dempet`, `stue_max`, `oppholdsrom.kveld_dempet`, `oppholdsrom.nattlys`
+- **On:** `stue_alt_pa`, `stue_dag`, `stue_kveld`, `stue_normal`, `stue_dempet`, `stue_max`, `oppholdsrom.kveld_dempet`, `oppholdsrom.nattlys` — always orange (`rgb_color: [255, 132, 13]`, brightness 222), set in the automation
 - **Off:** `stue_alt_av`
 
 Do **not** add `light.lys_rundt_tv` to scenes — it will not work reliably. Control it only via this automation or explicit `light.turn_on/off` calls.

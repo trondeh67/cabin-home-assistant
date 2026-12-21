@@ -344,6 +344,7 @@
       entity_id:
         - scene.stue_alt_pa
         - scene.stue_dag
+        - scene.stue_kveld
         - scene.stue_normal
         - scene.stue_dempet
         - scene.stue_max
@@ -359,9 +360,14 @@
             - condition: trigger
               id: lys_pa
           sequence:
+            # Farge/lysstyrke som scenene tidligere satte (lyset ligger ikke
+            # lenger i scenene – se CLAUDE.md, Bluetooth LED Strip)
             - action: light.turn_on
               target:
                 entity_id: light.lys_rundt_tv
+              data:
+                rgb_color: [255, 132, 13]
+                brightness: 222
         - conditions:
             - condition: trigger
               id: lys_av
