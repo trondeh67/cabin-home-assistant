@@ -23,7 +23,7 @@ Arkitekturbeslutninger er dokumentert som ADR-er:
 # Validate xComfort local addon structure before deploying
 bash validate_xcomfort_addon.sh
 
-# Export addon state and push to git (runs as cron on the HA host)
+# Export addon state and push to git (run manually on the HA host — no cron job is active)
 bash tools/export_addons.sh
 ```
 
@@ -41,7 +41,11 @@ git commit -m "..."
 git push
 ```
 
-If push is rejected, run `git pull --rebase` first. Snapshot commits (`addons snapshot …`) in git log are automated from the HA cron job — ignore them.
+If push is rejected, run `git pull --rebase` first.
+
+**Nothing is pushed automatically from the HA host.** Changes saved in the HA UI (scene editor, automation editor, etc.) are written to `scenes.yaml` / `automations.yaml` in `/config` and stay uncommitted there until committed by hand. Before running `git pull` on the HA host, run `git status` in `/config` and commit + push any UI changes first — otherwise the pull may fail or the UI changes may be lost. Commits made on the HA host use the author `trond@hagesaeter.com`.
+
+Old `addons snapshot …` commits in git log (last one September 2025) came from `tools/export_addons.sh` run inside the SSH add-on — ignore them.
 
 ## Architecture
 
