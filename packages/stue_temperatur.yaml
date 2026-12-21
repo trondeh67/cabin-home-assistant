@@ -250,8 +250,11 @@ automation:
                 # Hvorfor kilden regnes som død – tom streng = frisk. Tre
                 # feilmåter (G = stue_sensibo_maks_alder):
                 #  - ingen rapport på G timer (last_reported)
-                #  - uten tallverdi i G timer (last_changed), f.eks.
-                #    unavailable – G fungerer som karantenetid ved korte glipp
+                #  - uten tallverdi i G timer (last_updated), f.eks.
+                #    unavailable – G fungerer som karantenetid ved korte glipp.
+                #    Ikke last_changed: for climate-entiteten endres den bare
+                #    ved ny hvac-modus, så et tomt temperaturattributt ville
+                #    gitt varsel umiddelbart.
                 #  - samme verdi i 4 × G timer (last_updated) – frosset i
                 #    skyen. Bare last_updated ga falske alarmer når
                 #    temperaturen sto stille.
@@ -262,10 +265,9 @@ automation:
                   {%- set maks = states('input_number.stue_sensibo_maks_alder') | float(2) -%}
                   {%- if ent is not none -%}
                     {%- set rapport_h = ((now() - ent.last_reported).total_seconds() / 3600) | round(1) -%}
-                    {%- set tilstand_h = ((now() - ent.last_changed).total_seconds() / 3600) | round(1) -%}
                     {%- set endret_h = ((now() - ent.last_updated).total_seconds() / 3600) | round(1) -%}
                     {%- if rapport_h >= maks -%} har ikke rapportert på {{ rapport_h }} t
-                    {%- elif not (verdi | is_number) and tilstand_h >= maks -%} har vært uten verdi ({{ verdi }}) i {{ tilstand_h }} t
+                    {%- elif not (verdi | is_number) and endret_h >= maks -%} har vært uten verdi ({{ verdi }}) i {{ endret_h }} t
                     {%- elif endret_h >= maks * 4 -%} har vist samme verdi ({{ verdi }} °C) i {{ endret_h }} t
                     {%- endif -%}
                   {%- endif -%}

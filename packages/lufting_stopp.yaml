@@ -96,15 +96,18 @@ automation:
           - action: input_boolean.turn_off
             target:
               entity_id: input_boolean.lufting_mill_var_pa
+      # Settes FØR climate.turn_off: Daikin-kallet går via skyen og kan ta
+      # sekunder – lukkes døren i mellomtiden, må gjenoppta-automasjonen se
+      # at lufting er aktiv
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.lufting_aktiv
       - action: climate.turn_off
         target:
           entity_id:
             - climate.daikinap86694
             - climate.stue_hoyre
             - climate.stue_venstre
-      - action: input_boolean.turn_on
-        target:
-          entity_id: input_boolean.lufting_aktiv
       - action: notify.notify
         data:
           title: Lufting pågår
@@ -115,22 +118,32 @@ automation:
   - id: lufting_gjenoppta_varme
     alias: Lufting – gjenoppta varme når dørene lukkes
     mode: single
+    # "Ikke åpen" i stedet for "lukket": dør batteriet i en dørsensor under
+    # lufting (unavailable), skal varmen likevel gjenopptas – heller varme
+    # med en dør som kanskje står åpen enn kald hytte.
     triggers:
       - trigger: state
         entity_id:
           - binary_sensor.terrassedor_kjokken_apning
           - binary_sensor.inngangsdor_apning
-        to: 'off'
+        from: 'on'
+      # Dør lukket mens HA var nede
+      - trigger: homeassistant
+        event: start
     conditions:
       - condition: state
         entity_id: input_boolean.lufting_aktiv
         state: 'on'
-      - condition: state
-        entity_id: binary_sensor.terrassedor_kjokken_apning
-        state: 'off'
-      - condition: state
-        entity_id: binary_sensor.inngangsdor_apning
-        state: 'off'
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.terrassedor_kjokken_apning
+            state: 'on'
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.inngangsdor_apning
+            state: 'on'
     actions:
       - if:
           - "{{ 'scene.lufting_for' in states.scene | map(attribute='entity_id') | list }}"
@@ -215,7 +228,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: binary_sensor.terrassedor_bad_apning
-        to: 'off'
+        from: 'on'  # også on → unavailable (dørsensor død mens døren sto åpen)
     conditions:
       - condition: state
         entity_id: input_boolean.lufting_bad_aktiv
@@ -270,7 +283,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: binary_sensor.inngangsdor_apning
-        to: 'off'
+        from: 'on'  # også on → unavailable (dørsensor død mens døren sto åpen)
     conditions:
       - condition: state
         entity_id: input_boolean.lufting_gang_aktiv

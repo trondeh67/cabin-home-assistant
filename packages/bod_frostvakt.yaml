@@ -187,16 +187,14 @@ automation:
   - id: bod_frostvakt_paminnelse
     alias: Bod frostvakt – påminnelse når ikke bekreftet
     description: Én påminnelse 2 timer etter varselet dersom ingen har bekreftet.
+    # Én trigger på kombinasjonen: 2 t-klokka starter når frostvakten blir
+    # aktiv og ubekreftet – ikke når et gammelt bekreftet-flagg ble slått av
+    # ved slutten av forrige kuldeperiode (ga påminnelse for tidlig).
     triggers:
-      # Ny kuldeperiode (bekreftet er allerede av)
-      - trigger: state
-        entity_id: input_boolean.bod_frostvakt_aktiv
-        to: "on"
-        for: "02:00:00"
-      # Nytt varsel etter avreise (bekreftelse nullstilt)
-      - trigger: state
-        entity_id: input_boolean.bod_frostvakt_bekreftet
-        to: "off"
+      - trigger: template
+        value_template: >
+          {{ is_state('input_boolean.bod_frostvakt_aktiv', 'on')
+             and is_state('input_boolean.bod_frostvakt_bekreftet', 'off') }}
         for: "02:00:00"
     conditions:
       - condition: state

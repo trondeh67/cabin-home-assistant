@@ -21,8 +21,10 @@ template:
           {% set threshold = states('input_number.zigbee_offline_threshold_hours')|float(6) %}
           {% set tagged = expand(label_entities('zigbee_watchlist')) %}
           {# Velg én representant per device: temp-sensor -> annen sensor -> første entitet #}
+          {# Utilgjengelige entiteter telles MED (last_updated = da de forsvant) –
+             ellers ga et Z2M/MQTT-utfall en falsk «alle tilbake»-melding #}
           {% set pick = namespace(seen=[], reps=[]) %}
-          {% for e in tagged if e is not none and e.state not in ['unknown','unavailable'] %}
+          {% for e in tagged if e is not none %}
             {% set did = device_id(e.entity_id) %}
             {% if did and (did not in pick.seen)
                   and e.entity_id.startswith('sensor.')
@@ -31,7 +33,7 @@ template:
               {% set _ = pick.reps.append(e) %}
             {% endif %}
           {% endfor %}
-          {% for e in tagged if e is not none and e.state not in ['unknown','unavailable'] %}
+          {% for e in tagged if e is not none %}
             {% set did = device_id(e.entity_id) %}
             {% if did and (did not in pick.seen) and e.entity_id.startswith('sensor.') %}
               {% set _ = pick.seen.append(did) %}
@@ -61,7 +63,7 @@ template:
           representatives: >
             {% set tagged = expand(label_entities('zigbee_watchlist')) %}
             {% set pick = namespace(seen=[], reps=[]) %}
-            {% for e in tagged if e is not none and e.state not in ['unknown','unavailable'] %}
+            {% for e in tagged if e is not none %}
               {% set did = device_id(e.entity_id) %}
               {% if did and (did not in pick.seen)
                     and e.entity_id.startswith('sensor.')
@@ -70,7 +72,7 @@ template:
                 {% set _ = pick.reps.append(e.entity_id) %}
               {% endif %}
             {% endfor %}
-            {% for e in tagged if e is not none and e.state not in ['unknown','unavailable'] %}
+            {% for e in tagged if e is not none %}
               {% set did = device_id(e.entity_id) %}
               {% if did and (did not in pick.seen) and e.entity_id.startswith('sensor.') %}
                 {% set _ = pick.seen.append(did) %}
@@ -82,7 +84,7 @@ template:
             {% set threshold = states('input_number.zigbee_offline_threshold_hours')|float(6) %}
             {% set tagged = expand(label_entities('zigbee_watchlist')) %}
             {% set pick = namespace(seen=[], reps=[]) %}
-            {% for e in tagged if e is not none and e.state not in ['unknown','unavailable'] %}
+            {% for e in tagged if e is not none %}
               {% set did = device_id(e.entity_id) %}
               {% if did and (did not in pick.seen)
                     and e.entity_id.startswith('sensor.')
@@ -91,7 +93,7 @@ template:
                 {% set _ = pick.reps.append(e) %}
               {% endif %}
             {% endfor %}
-            {% for e in tagged if e is not none and e.state not in ['unknown','unavailable'] %}
+            {% for e in tagged if e is not none %}
               {% set did = device_id(e.entity_id) %}
               {% if did and (did not in pick.seen) and e.entity_id.startswith('sensor.') %}
                 {% set _ = pick.seen.append(did) %}

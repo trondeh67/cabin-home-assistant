@@ -76,6 +76,12 @@ automation:
         to:
           - unavailable
           - unknown
+      # Bryteren kan ha vært borte da Netatmo forsvant – lås på når den er tilbake
+      - trigger: state
+        entity_id: switch.ute_varmekabel_varmepumpe
+        from:
+          - unavailable
+          - unknown
       - trigger: homeassistant
         event: start
     conditions:
@@ -92,10 +98,18 @@ automation:
 
   - id: varmekabel_netatmo_tilbake
     alias: Varmekabel – Netatmo tilbake (gjenoppta normal styring)
-    description: Når Netatmo blir tilgjengelig igjen, re-evalueres temperatur
+    description: >
+      Når Netatmo blir tilgjengelig igjen – eller bryteren kommer tilbake etter
+      å ha vært utilgjengelig – re-evalueres temperatur. Uten det ville en
+      kryssing som skjedde mens bryteren var borte bli oversett.
     triggers:
       - trigger: state
         entity_id: sensor.ute_netatmo_korr
+        from:
+          - unavailable
+          - unknown
+      - trigger: state
+        entity_id: switch.ute_varmekabel_varmepumpe
         from:
           - unavailable
           - unknown
