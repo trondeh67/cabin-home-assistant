@@ -68,12 +68,13 @@ template:
         unit_of_measurement: "°C"
         device_class: temperature
         state_class: measurement
+        # Utilgjengelig når Netatmo ikke har tallverdi – varmekabel.yaml låser
+        # da kabelen PÅ (sikker modus)
+        availability: >
+          {{ states('sensor.tjukktommern_inne_tjukktommern_ute_temperatur') | is_number }}
         state: >
-          {% set s = states('sensor.tjukktommern_inne_tjukktommern_ute_temperatur') %}
-          {% set v = s | float if s | is_number else none %}
-
-          {% set off = states('input_number.ute_offset_netatmo') | float(0) %}
-          {{ (v + off) if v == v else 'unknown' }}
+          {{ states('sensor.tjukktommern_inne_tjukktommern_ute_temperatur') | float(0)
+             + states('input_number.ute_offset_netatmo') | float(0) }}
 
       - name: "Ute Daikin (korr)"
         unique_id: ute_daikin_corr

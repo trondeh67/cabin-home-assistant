@@ -115,28 +115,50 @@ template:
 automation:
   - id: zigbee_offline_watchdog_labels_notify_clean
     alias: Zigbee – varsle om enheter uten rapportering (labels)
-    mode: single
+    mode: queued
+    # Varsler bare når ANTALLET enheter uten rapportering endres – ikke på
+    # nytt hvert kvarter mens samme enhet er borte. "to: null" ignorerer
+    # attributtendringer (alderen i offenders oppdateres hvert 15. min).
     trigger:
       - platform: state
         entity_id: sensor.zigbee_offline_kandidater
-      - platform: time_pattern
-        minutes: "/30"
+        to: null
     condition:
       - condition: template
-        value_template: "{{ (states('sensor.zigbee_offline_kandidater')|int(0)) > 0 }}"
+        value_template: >
+          {{ trigger.to_state.state | is_number
+             and trigger.from_state is not none
+             and (trigger.to_state.state | int > 0
+                  or trigger.from_state.state | int(0) > 0) }}
     action:
       - variables:
           offenders_md: "{{ state_attr('sensor.zigbee_offline_kandidater','offenders') or '—' }}"
           threshold: "{{ states('input_number.zigbee_offline_threshold_hours') }}"
-      - service: persistent_notification.create
-        data:
-          title: "Zigbee: enheter uten rapportering > {{ threshold }}h"
-          message: >
-            Label: zigbee_watchlist
-            {{ offenders_md }}
-      - service: notify.notify
-        data:
-          title: "Zigbee offline (>{{ threshold }}h)"
-          message: "{{ offenders_md }}"
-          data:
-            tag: zigbee_offline_watchdog
+      - choose:
+          - conditions:
+              - "{{ trigger.to_state.state | int > 0 }}"
+            sequence:
+              - service: persistent_notification.create
+                data:
+                  notification_id: zigbee_offline_watchdog
+                  title: "Zigbee: enheter uten rapportering > {{ threshold }}h"
+                  message: >
+                    Label: zigbee_watchlist
+                    {{ offenders_md }}
+              - service: notify.notify
+                data:
+                  title: "Zigbee offline (>{{ threshold }}h)"
+                  message: "{{ offenders_md }}"
+                  data:
+                    tag: zigbee_offline_watchdog
+        # Alle tilbake
+        default:
+          - service: persistent_notification.dismiss
+            data:
+              notification_id: zigbee_offline_watchdog
+          - service: notify.notify
+            data:
+              title: "Zigbee: alle enheter rapporterer igjen"
+              message: Ingen enheter på zigbee_watchlist er stille lenger enn {{ threshold }} t.
+              data:
+                tag: zigbee_offline_watchdog
