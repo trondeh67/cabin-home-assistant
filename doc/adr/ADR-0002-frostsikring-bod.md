@@ -135,7 +135,7 @@ noe HA ikke kan lese.
 
 | Nivå | Terskel (standard) | Handling |
 |------|--------------------|----------|
-| 1 – frostvakt | `bod_frostvakt_temp_pa` (10 °C) | Bereder på. Ett varsel med knappen «Sjekket: bereder er på». Én påminnelse etter 2 t hvis ubekreftet. Deretter stille til begge sensorene er over `bod_frostvakt_temp_av`. Nytt varsel etter avreise, siden `forlat_hytta` slår bereder av. |
+| 1 – frostvakt | `bod_frostvakt_temp_pa` (10 °C) | Bereder på. Ett varsel med knappen «Sjekket: bereder er på». Én påminnelse etter 2 t hvis ubekreftet. Deretter stille til begge sensorene er over `bod_frostvakt_temp_av`. `forlat_hytta` slår ikke bereder av mens boden er under av-terskelen, så en bekreftelse gjelder fortsatt etter avreise. |
 | — Verisure | 9 °C | Uavhengig fallback ved HA-nedetid (uendret) |
 | 2 – frostalarm | `bod_frostalarm_temp` (5 °C) | Bereder holder ikke boden varm — noen må til hytta. Kritisk varsel (Android: `alarm_stream`, iPhone: critical) som går gjennom stille modus, gjentas hver time til bekreftet. Over når begge sensorene er minst 1 °C over terskelen. |
 
@@ -161,3 +161,11 @@ fra én telefon fjerner varselet fra alle.
 - **Sensorutfall varsles** (`bod_sensor_helse`): én sensor uten verdi i
   2 t betyr at redundansen er borte; begge betyr at frostsikringen er
   blind.
+
+## Revisjon 2026-12-21 (3): bereder av ved avreise kun når boden er varm
+
+`forlat_hytta` (og dermed `avbryt_planlegging`) slår bereder av bare når
+alle bod-sensorer med verdi er over `bod_frostvakt_temp_av`. Ellers står
+bereder på, og `bod_frostvakt_bereder_av` slår den av når boden er varm
+nok. Tidligere slo avreise bereder av uansett; var varsellåsen allerede
+på, kom det da ikke nytt varsel når boden ble kald.

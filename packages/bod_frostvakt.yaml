@@ -125,8 +125,7 @@ automation:
     alias: Bod frostvakt – bereder på
     description: >
       Skrur på varmtvannsbereder når en av temperatursensorene i bod er under
-      grenseverdien. Varsler kun ved starten av en kuldeperiode (og på nytt
-      etter avreise, siden forlat_hytta slår bereder av).
+      grenseverdien. Varsler kun ved starten av en kuldeperiode.
     triggers:
       - trigger: numeric_state
         entity_id: sensor.bod_temperaturmaler_temperature
@@ -136,14 +135,14 @@ automation:
         below: input_number.bod_frostvakt_temp_pa
       - trigger: homeassistant
         event: start
-      # forlat_hytta / avbryt_planlegging slår bereder av. Er boden allerede
-      # under terskelen da, skjer det ingen ny kryssing – sjekk eksplisitt.
+      # Ekstra sikring etter avreise / avbrutt planlegging. forlat_hytta slår
+      # bare bereder av når boden er over av-terskelen, men er boden under
+      # på-terskelen, skjer det ingen ny kryssing – sjekk eksplisitt.
       # 1 min venting gir god avstand til Sikom-kommandoene i scriptet.
       - trigger: state
         entity_id: input_select.hytte_status
         to: ledig
         for: "00:01:00"
-        id: ledig
       # Sender kommandoen på nytt hver time så lenge boden er kald, i tilfelle
       # en Sikom-kommando gikk tapt. Minutt 17 for å unngå kollisjon med
       # Sikom-kommandoer på hele timer (planlagte ankomst-starttider).
@@ -162,13 +161,13 @@ automation:
     actions:
       # Varselet sendes FØR Sikom-kommandoen: feiler Google Assistant SDK
       # (f.eks. utløpt innlogging), er det nettopp da varselet trengs.
-      # Varsle kun ved ny kuldeperiode, eller etter avreise (en tidligere
-      # bekreftelse gjelder ikke lenger når forlat_hytta har slått bereder av)
+      # Varsle kun ved ny kuldeperiode. forlat_hytta slår ikke bereder av
+      # mens boden er under av-terskelen, så en tidligere bekreftelse
+      # gjelder fortsatt etter avreise.
       - if:
           - condition: template
             value_template: >
-              {{ is_state('input_boolean.bod_frostvakt_aktiv', 'off')
-                 or trigger.id == 'ledig' }}
+              {{ is_state('input_boolean.bod_frostvakt_aktiv', 'off') }}
         then:
           - action: input_boolean.turn_on
             target:

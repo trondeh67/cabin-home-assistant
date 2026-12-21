@@ -141,7 +141,7 @@ Design og begrunnelse: se [ADR-0001](doc/adr/ADR-0001-oppvarming-forhåndsstyrin
 
 **Scripts in `scripts.yaml`:**
 - `planlegg_ankomst` — validates arrival time is in the future, sets all three start datetimes upfront (Varmepumpe/Sikom/Mill), starts heating immediately if lead time has already passed, sets status to `planlagt`
-- `forlat_hytta` — sets Sikom/bereder to eco/off, sets Daikin+Mill to departure temps, clears all lufting flags, sets status to `ledig`
+- `forlat_hytta` — sets Sikom to eco; turns bereder **off only if all bod sensors with a value are above `bod_frostvakt_temp_av`** (otherwise it stays on and `bod_frostvakt_bereder_av` turns it off later — bereder is the only heat source in bod); sets Daikin+Mill to departure temps, clears all lufting flags, sets status to `ledig`
 - `ankomst_hytta` — sets Sikom/bereder to comfort/on, sets Daikin+Mill to arrival temps, sets status to `ankommet`
 - `avbryt_planlegging` — calls `forlat_hytta`, so any pre-heating that already started is reverted to sparemodus (status `ledig`, arrival time reset to next Friday)
 - `varme_paa_override` — calls `ankomst_hytta` directly (override from `ledig` or `planlagt`)

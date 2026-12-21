@@ -135,13 +135,30 @@ forlat_hytta:
       data:
         command: "set vaskerom to eco mode"
     - delay: "00:00:03"
-    - action: google_assistant_sdk.send_text_command
-      continue_on_error: true
-      data:
-        command: "set bereder to off"
+    # Bereder er eneste varmekilde i bod (ADR-0002): slås bare av når alle
+    # bod-sensorer med verdi er over frostvaktens av-terskel. Ellers står den
+    # på, og bod_frostvakt_bereder_av slår den av når boden er varm nok.
+    # Ingen sensor med verdi → står på (trygg retning).
+    - variables:
+        bod_varm: >
+          {% set v = [states('sensor.bod_temperaturmaler_temperature'),
+                      states('sensor.bod_temperatur')]
+                     | select('is_number') | map('float') | list %}
+          {{ v | count > 0
+             and v | min > states('input_number.bod_frostvakt_temp_av') | float(12) }}
+    - if:
+        - "{{ bod_varm }}"
+      then:
+        - action: google_assistant_sdk.send_text_command
+          continue_on_error: true
+          data:
+            command: "set bereder to off"
     - action: notify.notify
       data:
-        message: "Sikom: avreise – eco-modus, bereder av"
+        message: >
+          Sikom: avreise – eco-modus,
+          {{ 'bereder av' if bod_varm else
+             'bereder står på (bod under ' ~ states('input_number.bod_frostvakt_temp_av') ~ ' °C)' }}
     - action: climate.set_temperature
       target:
         entity_id: climate.daikinap86694
