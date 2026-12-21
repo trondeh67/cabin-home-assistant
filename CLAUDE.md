@@ -208,6 +208,10 @@ Do **not** add `light.lys_rundt_tv` to scenes — it will not work reliably. Con
 
 IKEA Zigbee bulbs (`light.stue_5x_spott` etc.) may turn back on after being switched off if they lose and re-establish Zigbee connectivity, as they restore previous state on reconnect. The alarm automation includes a 2-minute delayed re-off as a workaround.
 
+### Tuya WiFi Bulb (Utelys bad)
+
+`light.utendors_utelys_bad` is a Tuya WiFi bulb controlled via the built-in Tuya integration — **cloud-based**, so it cannot be controlled without internet at the cabin, and it shows `unavailable` when powered off at the wall switch. The integration is set up in the HA UI (`.storage/`, not in git). Area is **Bad**, so it appears in the Bad view via `auto-entities`; it is also included explicitly by `entity_id` in the Utendørs view. Only on/off and brightness are used — color temperature is intentionally left to the Tuya app, so do not send `color_temp` / `color_temp_kelvin` to it.
+
 ### Battery Monitoring
 
 Handled by the `sbyx` blueprint (`blueprints/automation/sbyx/low-battery-level-detection-notification-for-all-battery-sensors.yaml`) configured in `automations.yaml`.
