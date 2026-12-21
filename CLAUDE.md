@@ -225,6 +225,10 @@ IKEA Zigbee bulbs (`light.stue_5x_spott` etc.) may turn back on after being swit
 
 `light.utendors_utelys_bad` is a Tuya WiFi bulb controlled via the built-in Tuya integration — **cloud-based**, so it cannot be controlled without internet at the cabin, and it shows `unavailable` when powered off at the wall switch. The integration is set up in the HA UI (`.storage/`, not in git). Area is **Bad**, so it appears in the Bad view via `auto-entities`; it is also included explicitly by `entity_id` in the Utendørs view. Only on/off and brightness are used — color temperature is intentionally left to the Tuya app, so do not send `color_temp` / `color_temp_kelvin` to it.
 
+### Bod Light (door + xComfort button)
+
+Automation `Skru på lys i bod` (`automations.yaml`, `mode: restart`): door contact opens or the bod button sends `on` → light on, then 5 min → blink 3× → 30 s → off. A new trigger restarts the countdown, so pressing the button extends the time (also during blinking). Button `off` → light off and countdown stopped. The button has no HA device trigger; it is read as a raw MQTT event on `xcomfort/12/event` (payload `on`/`off`, xComfort datapoint 12). Other xComfort buttons without HA device triggers can be handled the same way — find the datapoint by listening to `xcomfort/#`.
+
 ### Battery Monitoring
 
 Handled by the `sbyx` blueprint (`blueprints/automation/sbyx/low-battery-level-detection-notification-for-all-battery-sensors.yaml`) configured in `automations.yaml`.

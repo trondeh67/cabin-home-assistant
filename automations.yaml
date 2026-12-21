@@ -1,30 +1,52 @@
 - id: '1755095587104'
   alias: Skru på lys i bod
-  description: ''
+  description: >
+    Dør åpnes eller bod-bryter «on» → lys på, nedtelling (5 min, blink, 30 s,
+    av) starter på nytt – bryteren forlenger altså tiden, også under blinking.
+    Bod-bryter «off» → lys av og nedtellingen stoppes. mode: restart gjør at
+    hver ny trigger avbryter en pågående nedtelling.
   triggers:
   - entity_id: binary_sensor.bod_dorkontakt_contact
     to: 'on'
     trigger: state
+  # Bryter bod (xComfort datapunkt 12)
+  - trigger: mqtt
+    topic: xcomfort/12/event
+    payload: 'on'
+    id: bryter_pa
+  - trigger: mqtt
+    topic: xcomfort/12/event
+    payload: 'off'
+    id: bryter_av
   actions:
-  - target:
-      area_id: bod
-    action: light.turn_on
-  - delay: 00:05:00
-  - repeat:
-      count: 3
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: bryter_av
       sequence:
       - target:
           area_id: bod
         action: light.turn_off
-      - delay: '00:00:0.3'
-      - target:
-          area_id: bod
-        action: light.turn_on
-      - delay: '00:00:0.3'
-  - delay: 00:00:30
-  - target:
-      area_id: bod
-    action: light.turn_off
+    default:
+    - target:
+        area_id: bod
+      action: light.turn_on
+    - delay: 00:05:00
+    - repeat:
+        count: 3
+        sequence:
+        - target:
+            area_id: bod
+          action: light.turn_off
+        - delay: '00:00:0.3'
+        - target:
+            area_id: bod
+          action: light.turn_on
+        - delay: '00:00:0.3'
+    - delay: 00:00:30
+    - target:
+        area_id: bod
+      action: light.turn_off
   mode: restart
 - id: '1755096364674'
   alias: Alarm påskrudd - skru av alt lys
