@@ -4,7 +4,6 @@ input_number:
     min: 2
     max: 15
     step: 0.5
-    initial: 10
     unit_of_measurement: "°C"
     icon: mdi:thermometer-chevron-up
 
@@ -13,7 +12,6 @@ input_number:
     min: 2
     max: 20
     step: 0.5
-    initial: 12
     unit_of_measurement: "°C"
     icon: mdi:thermometer-chevron-down
 
@@ -30,6 +28,19 @@ automation:
         below: input_number.bod_frostvakt_temp_pa
       - trigger: homeassistant
         event: start
+      # forlat_hytta / avbryt_planlegging slår bereder av. Er boden allerede
+      # under terskelen da, skjer det ingen ny kryssing – sjekk eksplisitt.
+      # 1 min venting gir god avstand til Sikom-kommandoene i scriptet.
+      - trigger: state
+        entity_id: input_select.hytte_status
+        to: ledig
+        for: "00:01:00"
+      # Sender kommandoen på nytt hver time så lenge boden er kald, i tilfelle
+      # en Sikom-kommando gikk tapt. Minutt 17 for å unngå kollisjon med
+      # Sikom-kommandoer på hele timer (planlagte ankomst-starttider).
+      - trigger: time_pattern
+        minutes: 17
+        id: periodisk
     conditions:
       - condition: or
         conditions:
@@ -43,20 +54,25 @@ automation:
       - action: google_assistant_sdk.send_text_command
         data:
           command: "set bereder to on"
-      - action: notify.notify
-        data:
-          title: Frostvakt bod – bereder på
-          message: >
-            Temperatur i bod er under {{ states('input_number.bod_frostvakt_temp_pa') }}°C – varmtvannsbereder er skrudd på.
-            (Sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }}°C,
-            Sensor 2: {{ states('sensor.bod_temperatur') }}°C)
-      - action: persistent_notification.create
-        data:
-          title: Frostvakt bod – bereder på
-          message: >
-            Temperatur i bod er under {{ states('input_number.bod_frostvakt_temp_pa') }}°C – varmtvannsbereder er skrudd på.
-            (Sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }}°C,
-            Sensor 2: {{ states('sensor.bod_temperatur') }}°C)
+      # Periodisk gjentakelse sender kommandoen stille – ikke varsel hver time
+      - if:
+          - condition: template
+            value_template: "{{ trigger.id != 'periodisk' }}"
+        then:
+          - action: notify.notify
+            data:
+              title: Frostvakt bod – bereder på
+              message: >
+                Temperatur i bod er under {{ states('input_number.bod_frostvakt_temp_pa') }}°C – varmtvannsbereder er skrudd på.
+                (Sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }}°C,
+                Sensor 2: {{ states('sensor.bod_temperatur') }}°C)
+          - action: persistent_notification.create
+            data:
+              title: Frostvakt bod – bereder på
+              message: >
+                Temperatur i bod er under {{ states('input_number.bod_frostvakt_temp_pa') }}°C – varmtvannsbereder er skrudd på.
+                (Sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }}°C,
+                Sensor 2: {{ states('sensor.bod_temperatur') }}°C)
     mode: single
 
   - id: bod_frostvakt_bereder_av

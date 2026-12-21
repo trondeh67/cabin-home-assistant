@@ -361,18 +361,9 @@ avbryt_planlegging:
   alias: Avbryt planlegging (re-planlegg)
   mode: single
   sequence:
-    - action: input_select.select_option
-      target:
-        entity_id: input_select.hytte_status
-      data:
-        option: ledig
-    - action: input_datetime.set_datetime
-      target:
-        entity_id: input_datetime.ankomst_tidspunkt
-      data:
-        datetime: >
-          {% set days = ((4 - now().weekday()) % 7) or 7 %}
-          {{ (now().date() + timedelta(days=days)).strftime('%Y-%m-%d') }} 19:00:00
+    # Forhåndsoppvarming kan allerede være startet – tilbake til sparemodus
+    # (ADR-0001). forlat_hytta setter også status ledig og neste fredag.
+    - action: script.forlat_hytta
 varme_paa_override:
   alias: Varme på (override)
   mode: single

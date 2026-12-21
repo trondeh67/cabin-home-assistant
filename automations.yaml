@@ -245,31 +245,59 @@
   triggers:
     - platform: homeassistant
       event: start
+      id: oppstart
     - platform: time
       at: "00:01:00"
+      id: daglig
   conditions:
     - condition: template
-      value_template: >
-        {% set dt = states('input_datetime.ankomst_tidspunkt') %}
-        {% set status = states('input_select.hytte_status') %}
-        {{ status != 'ankommet'
-           and (dt in ['unknown','unavailable'] or as_datetime(dt) < now()) }}
+      value_template: "{{ not is_state('input_select.hytte_status', 'ankommet') }}"
   actions:
-    - action: input_datetime.set_datetime
-      target:
-        entity_id: input_datetime.ankomst_tidspunkt
-      data:
-        datetime: >
-          {% set days = ((4 - now().weekday()) % 7) or 7 %}
-          {{ (now().date() + timedelta(days=days)).strftime('%Y-%m-%d') }} 19:00:00
-    - action: input_select.select_option
-      target:
-        entity_id: input_select.hytte_status
-      data:
-        option: ledig
+    # Ved oppstart: gi Daikin, Mill og Google Assistant SDK tid til å bli
+    # klare før eventuelle varmekommandoer
+    - if:
+        - condition: trigger
+          id: oppstart
+      then:
+        - delay: "00:02:00"
+    - variables:
+        status: "{{ states('input_select.hytte_status') }}"
+        # Epoch-sammenligning: as_datetime() på input_datetime gir en naiv
+        # datetime som ikke kan sammenlignes med now()
+        ts: "{{ state_attr('input_datetime.ankomst_tidspunkt', 'timestamp') }}"
+        passert: "{{ ts is not number or ts < now().timestamp() }}"
+    - choose:
+        # Planlagt, men ankomsttidspunktet passerte mens HA var nede –
+        # fullfør ankomsten i stedet for å sette ledig mens varmen står på
+        - conditions:
+            - "{{ status == 'planlagt' and ts is number and passert }}"
+          sequence:
+            - action: script.ankomst_hytta
+        # Planlagt med ankomst frem i tid: beregn på nytt etter omstart, slik
+        # at varmekilder hvis starttidspunkt passerte mens HA var nede startes
+        - conditions:
+            - "{{ trigger.id == 'oppstart' and status == 'planlagt' and not passert }}"
+          sequence:
+            - action: script.planlegg_ankomst
+        # Ledig (eller ugyldig tidspunkt) og tidspunktet har passert
+        - conditions:
+            - "{{ status != 'ankommet' and passert }}"
+          sequence:
+            - action: input_datetime.set_datetime
+              target:
+                entity_id: input_datetime.ankomst_tidspunkt
+              data:
+                datetime: >
+                  {% set days = ((4 - now().weekday()) % 7) or 7 %}
+                  {{ (now().date() + timedelta(days=days)).strftime('%Y-%m-%d') }} 19:00:00
+            - action: input_select.select_option
+              target:
+                entity_id: input_select.hytte_status
+              data:
+                option: ledig
   mode: single
 - id: 'ankomst_tid_passert'
-  alias: Ankomst – sett status til ankommet ved ankomsttidspunkt
+  alias: Ankomst – fullfør ankomst ved ankomsttidspunkt
   description: ''
   triggers:
     - platform: time
@@ -279,11 +307,15 @@
       entity_id: input_select.hytte_status
       state: planlagt
   actions:
-    - action: input_select.select_option
-      target:
-        entity_id: input_select.hytte_status
-      data:
-        option: ankommet
+    # La start-automasjoner med ledetid 0 (samme tidspunkt) bli ferdige med
+    # sine Sikom-kommandoer først – unngår kommandoer uten 3 s mellomrom
+    - delay: "00:00:30"
+    - condition: state
+      entity_id: input_select.hytte_status
+      state: planlagt
+    # Idempotent: tar igjen varmekilder som ikke startet (HA nede ved
+    # starttidspunkt, eller ledetid 0) og setter status ankommet
+    - action: script.ankomst_hytta
   mode: single
 - id: 'ankomst_ledig_rull_til_neste_fredag'
   alias: Ankomst – rull til neste fredag når ledig og tidspunkt passerer

@@ -7,7 +7,6 @@ input_number:
     mode: box
     unit_of_measurement: h
     icon: mdi:timer-alert
-    initial: 6
 
 template:
   - trigger:

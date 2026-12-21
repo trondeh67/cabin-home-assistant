@@ -89,12 +89,14 @@ Scenes and entities use Norwegian names. Key rooms:
 
 Files in `packages/` are complete, self-contained feature slices — each defines `input_number`, `template` sensors, and `automation` blocks together.
 
+**Never use `initial:` on helpers.** `initial:` overwrites the value on every HA restart, so anything adjusted from the dashboard (e.g. the sliders in `temperatur_innstillinger.yaml`) would silently revert. Without it, HA restores the last value from recorder.
+
 | Package | Purpose |
 |---|---|
 | `zigbee_offline_watchdog.yaml` | Monitors Zigbee devices by label `zigbee_watchlist`, sends persistent + mobile alerts |
 | `varmekabel.yaml` | Controls outdoor frost protection heating cable (heat pump drainage) via `switch.ute_varmekabel_varmepumpe` based on outdoor temperature. Thresholds configurable via `input_number.varmekabel_temp_pa` (+2°C) and `input_number.varmekabel_temp_av` (+4°C). Locks cable ON if `sensor.ute_netatmo_korr` becomes unavailable. |
 | `hytte_avreise.yaml` | Varmestyring for hytta — se [ADR-0001](doc/adr/ADR-0001-oppvarming-forhåndsstyring.md). Definerer `input_select.hytte_status` (ledig/planlagt/ankommet) og alle `input_number`/`input_datetime`-hjelpere. Scripts lever i `scripts.yaml`. Ingen `initial:` — tilstand gjenopprettes fra recorder. |
-| `bod_frostvakt.yaml` | Frostsikring av bod — se [ADR-0002](doc/adr/ADR-0002-frostsikring-bod.md). Aktiv kun i `ledig`-modus. Terskelentiteter: `input_number.bod_frostvakt_temp_pa` / `bod_frostvakt_temp_av`. Sensorer: `sensor.bod_temperaturmaler_temperature` og `sensor.bod_temperatur`. |
+| `bod_frostvakt.yaml` | Frostsikring av bod — se [ADR-0002](doc/adr/ADR-0002-frostsikring-bod.md). Slår bereder **på** uavhengig av status: ved terskelkryssing, ved oppstart, 1 min etter at status blir `ledig` (fanger kald bod ved avreise) og stille hver time kl. xx:17 så lenge boden er kald. Slår bereder **av** kun i `ledig`. Terskelentiteter: `input_number.bod_frostvakt_temp_pa` / `bod_frostvakt_temp_av`. Sensorer: `sensor.bod_temperaturmaler_temperature` og `sensor.bod_temperatur`. |
 | `stue_temperatur.yaml` | Sensorfusjon for stuetemperatur (Netatmo + Sensibo Air + Sensibo romsensor), glatting/derivat og helsesjekk av Sensibo-kildene. Se [Temperature Sensor Fusion](#temperature-sensor-fusion-packagesstue_temperaturyaml). Terskel: `input_number.stue_sensibo_maks_alder`. |
 | `lufting_stopp.yaml` | Stanser Daikin og Mill (`climate.turn_off`) når terrassedør (`binary_sensor.terrassedor_kjokken_apning`) eller inngangsdør (`binary_sensor.inngangsdor_apning`) har stått åpen i `input_number.lufting_apen_tid` minutter (default 5). Gjenopptar varmen med bevart setpunkt når begge dørene lukkes. Sender også Sikom bad til eco (`binary_sensor.terrassedor_bad_apning`) og gang til eco (`binary_sensor.inngangsdor_apning`) — tilbake til comfort når dørene lukkes. Alle fire automations krever `hytte_status = ankommet`. Viser rom-spesifikke piller på mobil via `input_boolean.lufting_aktiv/lufting_bad_aktiv/lufting_gang_aktiv`. |
 
@@ -141,14 +143,23 @@ Design og begrunnelse: se [ADR-0001](doc/adr/ADR-0001-oppvarming-forhåndsstyrin
 - `planlegg_ankomst` — validates arrival time is in the future, sets all three start datetimes upfront (Varmepumpe/Sikom/Mill), starts heating immediately if lead time has already passed, sets status to `planlagt`
 - `forlat_hytta` — sets Sikom/bereder to eco/off, sets Daikin+Mill to departure temps, clears all lufting flags, sets status to `ledig`
 - `ankomst_hytta` — sets Sikom/bereder to comfort/on, sets Daikin+Mill to arrival temps, sets status to `ankommet`
-- `avbryt_planlegging` — resets status to `ledig` and resets arrival time to next Friday
+- `avbryt_planlegging` — calls `forlat_hytta`, so any pre-heating that already started is reverted to sparemodus (status `ledig`, arrival time reset to next Friday)
 - `varme_paa_override` — calls `ankomst_hytta` directly (override from `ledig` or `planlagt`)
 - `lys_normal` — activates kveld scenes if `sun.sun` is not `above_horizon` (incl. unavailable/unknown); dagtid otherwise
 - `lys_normal_kveld` — gang/kjøkken/spisestue/vindfang dag + stue kveld
 
 **Scheduled start automations in `automations.yaml`:** `ankomst_varmepumpe_start`, `ankomst_sikom_start`, `ankomst_mill_start` — each triggers at its respective `input_datetime`, checks status is `planlagt`, then starts that heating system and sends a `notify.notify` push notification. Mutually exclusive with the immediate-start blocks in `planlegg_ankomst` (governed by `timer_til < offset`) — no duplicate notifications.
 
-**State persistence:** `input_select` has no `initial:` — HA restores from recorder. `ankomst_reset_default_tidspunkt` fires on HA startup **and daily at 00:01** — resets arrival datetime to next Friday and status to `ledig` when status is not `ankommet` and arrival time is past. `ankomst_ledig_rull_til_neste_fredag` fires exactly when the stored datetime passes and status is `ledig`, rolling it forward to the next Friday in real time (complements the daily reset).
+**At arrival time** `ankomst_tid_passert` waits 30 s (lets a lead-time-0 start finish its Sikom commands) and then calls `ankomst_hytta` if status is still `planlagt`. This is idempotent and catches up any heating source whose start was missed (HA down at its start time, or lead time 0 racing the arrival trigger).
+
+**State persistence:** `input_select` has no `initial:` — HA restores from recorder. `ankomst_reset_default_tidspunkt` fires on HA startup (after a 2 min delay so integrations are ready) **and daily at 00:01**, and is skipped when status is `ankommet`:
+- `planlagt` and arrival time past (HA was down at arrival) → calls `ankomst_hytta`
+- `planlagt` and arrival in the future, on startup only → re-runs `planlegg_ankomst`, which starts any source whose start time passed during downtime (sends its "startet nå" notifications again)
+- otherwise, arrival time past → resets arrival datetime to next Friday and status to `ledig`
+
+Comparisons use `state_attr(..., 'timestamp')` against `now().timestamp()` — `as_datetime()` on an `input_datetime` state is naive and cannot be compared with `now()`.
+
+`ankomst_ledig_rull_til_neste_fredag` fires exactly when the stored datetime passes and status is `ledig`, rolling it forward to the next Friday in real time (complements the daily reset).
 
 **Time calculation:** Uses `state_attr('input_datetime.ankomst_tidspunkt', 'timestamp') - now().timestamp()` (epoch arithmetic) to avoid timezone ambiguity. Start datetimes use `strftime('%Y-%m-%d %H:%M:%S')` — never `isoformat()` which produces a T-separator that `input_datetime.set_datetime` cannot parse (causes 1970 epoch).
 

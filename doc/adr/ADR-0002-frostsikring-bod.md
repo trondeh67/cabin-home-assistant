@@ -107,3 +107,18 @@ Dersom HA krasjer akkurat idet bereder skulle slukkes, og
 boden er varm ved neste oppstart, vil bereder stå på til
 temperaturen igjen synker under 10°C og stiger over 12°C.
 Akseptert risiko — Verisure varsler uavhengig ved 9°C.
+
+## Implementasjonsnotat: kald bod ved avreise (2026-12-21)
+
+`forlat_hytta` slår bereder av uten å se på temperaturen i bod. Var
+boden allerede under terskelen da, skjedde det ingen ny kryssing, og
+`bereder_pa` utløste aldri — bereder kunne stå av i kald bod. Det
+samme gjaldt hvis en Sikom-kommando gikk tapt.
+
+**Løsning:** `bereder_pa` utløses i tillegg:
+- 1 minutt etter at `hytte_status` blir `ledig` (etter avreise eller
+  avbrutt planlegging)
+- hver time kl. xx:17 så lenge en av sensorene er under terskelen —
+  sendes stille (ingen push), kun som ny kommando i tilfelle den forrige
+  gikk tapt. Minutt 17 er valgt for å unngå kollisjon med
+  Sikom-kommandoer på hele timer.

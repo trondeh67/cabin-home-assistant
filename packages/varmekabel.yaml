@@ -4,7 +4,6 @@ input_number:
     min: -10
     max: 10
     step: 0.5
-    initial: 2
     unit_of_measurement: "°C"
     icon: mdi:thermometer-chevron-up
 
@@ -13,7 +12,6 @@ input_number:
     min: -10
     max: 10
     step: 0.5
-    initial: 4
     unit_of_measurement: "°C"
     icon: mdi:thermometer-chevron-down
 
