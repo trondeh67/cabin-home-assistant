@@ -674,7 +674,6 @@
       state: 'off'
   icon: mdi:lightbulb-multiple-off
   metadata: {}
-
 - id: '1757450182077'
   name: Stue normal
   entities:
@@ -969,6 +968,47 @@
       - 0.386
       friendly_name: Takspott
       supported_features: 44
+      state: 'on'
+    light.lys_rundt_tv:
+      effect_list:
+      - blue_fade
+      - blue_strobe
+      - colorjump
+      - colorloop
+      - colorstrobe
+      - cyan_fade
+      - cyan_strobe
+      - gb_cross_fade
+      - green_fade
+      - green_strobe
+      - purple_fade
+      - purple_strobe
+      - rb_cross_fade
+      - red_fade
+      - red_strobe
+      - rg_cross_fade
+      - white_fade
+      - white_strobe
+      - yellow_fade
+      - yellow_strobe
+      supported_color_modes:
+      - rgb
+      - white
+      effect:
+      color_mode: rgb
+      brightness: 222
+      hs_color:
+      - 29.256
+      - 94.902
+      rgb_color:
+      - 255
+      - 131
+      - 13
+      xy_color:
+      - 0.605
+      - 0.377
+      friendly_name: Lys rundt TV
+      supported_features: 4
       state: 'on'
   icon: mdi:lightbulb-variant
   metadata: {}
