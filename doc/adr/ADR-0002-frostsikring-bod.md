@@ -122,3 +122,29 @@ samme gjaldt hvis en Sikom-kommando gikk tapt.
   sendes stille (ingen push), kun som ny kommando i tilfelle den forrige
   gikk tapt. Minutt 17 er valgt for å unngå kollisjon med
   Sikom-kommandoer på hele timer.
+
+## Revisjon 2026-12-21: to nivåer og bekreftet varsling
+
+**Problem:** I streng kulde klarer bereder ikke alltid å få boden over
+av-terskelen. Temperaturen svinger da rundt på-terskelen, og hver
+kryssing ga et nytt push-varsel — mye støy uten ny informasjon.
+Samtidig er det viktigste å vite at Sikom faktisk har slått på bereder,
+noe HA ikke kan lese.
+
+**Beslutning:**
+
+| Nivå | Terskel (standard) | Handling |
+|------|--------------------|----------|
+| 1 – frostvakt | `bod_frostvakt_temp_pa` (10 °C) | Bereder på. Ett varsel med knappen «Sjekket: bereder er på». Én påminnelse etter 2 t hvis ubekreftet. Deretter stille til begge sensorene er over `bod_frostvakt_temp_av`. Nytt varsel etter avreise, siden `forlat_hytta` slår bereder av. |
+| — Verisure | 9 °C | Uavhengig fallback ved HA-nedetid (uendret) |
+| 2 – frostalarm | `bod_frostalarm_temp` (5 °C) | Bereder holder ikke boden varm — noen må til hytta. Kritisk varsel (Android: `alarm_stream`, iPhone: critical) som går gjennom stille modus, gjentas hver time til bekreftet. Over når begge sensorene er minst 1 °C over terskelen. |
+
+Varsellåser (`input_boolean.bod_frostvakt_aktiv/_bekreftet`,
+`bod_frostalarm_aktiv/_bekreftet`) gjenopprettes ved omstart. Bekreftelse
+fra én telefon fjerner varselet fra alle.
+
+**Begrensninger:**
+- Bekreftelsen er menneskelig — HA kan ikke lese Sikom. Strømmåleren som
+  kunne bekreftet bereder automatisk finnes bare i Sikom-appen.
+- Påminnelsen på nivå 1 bruker `for: 2 t`; en HA-omstart i det vinduet
+  nullstiller ventetiden, og påminnelsen kan da utebli.

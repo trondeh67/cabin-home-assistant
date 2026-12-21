@@ -60,6 +60,16 @@ cards:
             name: Slå på under
           - entity: input_number.bod_frostvakt_temp_av
             name: Slå av over
+          - entity: input_number.bod_frostalarm_temp
+            name: Frostalarm under (dra til hytta)
+          - entity: input_boolean.bod_frostvakt_aktiv
+            name: Frostvakt aktiv
+          - entity: input_boolean.bod_frostvakt_bekreftet
+            name: Bereder bekreftet på
+          - entity: input_boolean.bod_frostalarm_aktiv
+            name: Frostalarm aktiv
+          - entity: input_boolean.bod_frostalarm_bekreftet
+            name: Frostalarm bekreftet
 
       - type: custom:mushroom-title-card
         title: Stue temperaturkilder (Sensibo)

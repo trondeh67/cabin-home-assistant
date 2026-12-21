@@ -1,3 +1,16 @@
+# Frostsikring av bod – se doc/adr/ADR-0002-frostsikring-bod.md
+#
+# Nivå 1 – frostvakt (bod_frostvakt_temp_pa, typisk 10 °C):
+#   Bereder slås på. ETT varsel med knapp for å bekrefte at bereder er på i
+#   Sikom-appen (HA kan ikke lese Sikom). Én påminnelse etter 2 t hvis ikke
+#   bekreftet. Deretter stille til boden er over bod_frostvakt_temp_av igjen,
+#   uansett hvor mye temperaturen svinger rundt på-terskelen.
+# Nivå 2 – frostalarm (bod_frostalarm_temp, typisk 5 °C):
+#   Bereder holder ikke boden varm – noen må til hytta. Kritisk varsel som går
+#   gjennom stille modus, gjentas hver time til bekreftet eller til begge
+#   sensorene er minst 1 °C over alarmterskelen.
+# Begge nivåer bruker laveste verdi av de to sensorene.
+
 input_number:
   bod_frostvakt_temp_pa:
     name: Frostvakt bod – slå på under
@@ -15,10 +28,69 @@ input_number:
     unit_of_measurement: "°C"
     icon: mdi:thermometer-chevron-down
 
+  bod_frostalarm_temp:
+    name: Frostalarm bod – alarm under
+    min: 0
+    max: 10
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:snowflake-alert
+
+input_boolean:
+  # Varsellås nivå 1: på fra første varsel til boden er over av-terskelen
+  bod_frostvakt_aktiv:
+    name: Frostvakt bod – aktiv
+    icon: mdi:snowflake-thermometer
+  bod_frostvakt_bekreftet:
+    name: Frostvakt bod – bereder bekreftet på
+    icon: mdi:check-circle-outline
+  bod_frostalarm_aktiv:
+    name: Frostalarm bod – aktiv
+    icon: mdi:snowflake-alert
+  bod_frostalarm_bekreftet:
+    name: Frostalarm bod – bekreftet
+    icon: mdi:check-circle-outline
+
+script:
+  bod_frostvakt_varsel:
+    alias: Frostvakt bod – send varsel med bekreftelse
+    mode: queued
+    fields:
+      tittel:
+        description: Tittel på varselet
+    sequence:
+      - action: notify.notify
+        data:
+          title: "{{ tittel }}"
+          message: >
+            Bod under {{ states('input_number.bod_frostvakt_temp_pa') }} °C
+            (sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }} °C,
+            sensor 2: {{ states('sensor.bod_temperatur') }} °C).
+            Bereder er bedt om å slå seg på – sjekk i Sikom-appen og bekreft.
+          data:
+            tag: bod_frostvakt
+            actions:
+              - action: BOD_FROSTVAKT_BEKREFT
+                title: "Sjekket: bereder er på"
+      - action: persistent_notification.create
+        data:
+          notification_id: bod_frostvakt
+          title: "{{ tittel }}"
+          message: >
+            Bod under {{ states('input_number.bod_frostvakt_temp_pa') }} °C
+            (sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }} °C,
+            sensor 2: {{ states('sensor.bod_temperatur') }} °C).
+            Bereder er bedt om å slå seg på. Bekreft fra varselet på mobilen
+            når du har sjekket Sikom-appen.
+
 automation:
+  # ---------------------------------------------------------------- Nivå 1
   - id: bod_frostvakt_bereder_pa
     alias: Bod frostvakt – bereder på
-    description: Skrur på varmtvannsbereder når en av temperatursensorene i bod synker under grenseverdien
+    description: >
+      Skrur på varmtvannsbereder når en av temperatursensorene i bod er under
+      grenseverdien. Varsler kun ved starten av en kuldeperiode (og på nytt
+      etter avreise, siden forlat_hytta slår bereder av).
     triggers:
       - trigger: numeric_state
         entity_id: sensor.bod_temperaturmaler_temperature
@@ -35,6 +107,7 @@ automation:
         entity_id: input_select.hytte_status
         to: ledig
         for: "00:01:00"
+        id: ledig
       # Sender kommandoen på nytt hver time så lenge boden er kald, i tilfelle
       # en Sikom-kommando gikk tapt. Minutt 17 for å unngå kollisjon med
       # Sikom-kommandoer på hele timer (planlagte ankomst-starttider).
@@ -54,25 +127,88 @@ automation:
       - action: google_assistant_sdk.send_text_command
         data:
           command: "set bereder to on"
-      # Periodisk gjentakelse sender kommandoen stille – ikke varsel hver time
+      # Varsle kun ved ny kuldeperiode, eller etter avreise (en tidligere
+      # bekreftelse gjelder ikke lenger når forlat_hytta har slått bereder av)
       - if:
           - condition: template
-            value_template: "{{ trigger.id != 'periodisk' }}"
+            value_template: >
+              {{ is_state('input_boolean.bod_frostvakt_aktiv', 'off')
+                 or trigger.id == 'ledig' }}
         then:
-          - action: notify.notify
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.bod_frostvakt_aktiv
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.bod_frostvakt_bekreftet
+          - action: script.bod_frostvakt_varsel
             data:
-              title: Frostvakt bod – bereder på
-              message: >
-                Temperatur i bod er under {{ states('input_number.bod_frostvakt_temp_pa') }}°C – varmtvannsbereder er skrudd på.
-                (Sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }}°C,
-                Sensor 2: {{ states('sensor.bod_temperatur') }}°C)
-          - action: persistent_notification.create
-            data:
-              title: Frostvakt bod – bereder på
-              message: >
-                Temperatur i bod er under {{ states('input_number.bod_frostvakt_temp_pa') }}°C – varmtvannsbereder er skrudd på.
-                (Sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }}°C,
-                Sensor 2: {{ states('sensor.bod_temperatur') }}°C)
+              tittel: Frostvakt bod – bekreft at bereder er på
+    mode: single
+
+  - id: bod_frostvakt_paminnelse
+    alias: Bod frostvakt – påminnelse når ikke bekreftet
+    description: Én påminnelse 2 timer etter varselet dersom ingen har bekreftet.
+    triggers:
+      # Ny kuldeperiode (bekreftet er allerede av)
+      - trigger: state
+        entity_id: input_boolean.bod_frostvakt_aktiv
+        to: "on"
+        for: "02:00:00"
+      # Nytt varsel etter avreise (bekreftelse nullstilt)
+      - trigger: state
+        entity_id: input_boolean.bod_frostvakt_bekreftet
+        to: "off"
+        for: "02:00:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.bod_frostvakt_aktiv
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.bod_frostvakt_bekreftet
+        state: "off"
+    actions:
+      - action: script.bod_frostvakt_varsel
+        data:
+          tittel: "Påminnelse: bekreft at bereder er på (bod)"
+    mode: single
+
+  - id: bod_frostvakt_tilbakestill
+    alias: Bod frostvakt – kuldeperiode over
+    description: Nullstiller varsellåsen når begge sensorene er over av-terskelen.
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.bod_temperaturmaler_temperature
+        above: input_number.bod_frostvakt_temp_av
+      - trigger: numeric_state
+        entity_id: sensor.bod_temperatur
+        above: input_number.bod_frostvakt_temp_av
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: state
+        entity_id: input_boolean.bod_frostvakt_aktiv
+        state: "on"
+      - condition: numeric_state
+        entity_id: sensor.bod_temperaturmaler_temperature
+        above: input_number.bod_frostvakt_temp_av
+      - condition: numeric_state
+        entity_id: sensor.bod_temperatur
+        above: input_number.bod_frostvakt_temp_av
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id:
+            - input_boolean.bod_frostvakt_aktiv
+            - input_boolean.bod_frostvakt_bekreftet
+      - action: notify.notify
+        data:
+          message: clear_notification
+          data:
+            tag: bod_frostvakt
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: bod_frostvakt
     mode: single
 
   - id: bod_frostvakt_bereder_av
@@ -112,3 +248,156 @@ automation:
                 (Sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }}°C,
                 Sensor 2: {{ states('sensor.bod_temperatur') }}°C)
     mode: single
+
+  # ---------------------------------------------------------------- Nivå 2
+  - id: bod_frostalarm
+    alias: Bod frostalarm – kritisk varsel
+    description: >
+      Bod under alarmterskelen – bereder holder ikke boden varm. Kritisk varsel
+      ved start og deretter hver time til noen bekrefter.
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.bod_temperaturmaler_temperature
+        below: input_number.bod_frostalarm_temp
+      - trigger: numeric_state
+        entity_id: sensor.bod_temperatur
+        below: input_number.bod_frostalarm_temp
+      - trigger: homeassistant
+        event: start
+        id: gjenta
+      - trigger: time_pattern
+        minutes: 47
+        id: gjenta
+    conditions:
+      - condition: or
+        conditions:
+          - condition: numeric_state
+            entity_id: sensor.bod_temperaturmaler_temperature
+            below: input_number.bod_frostalarm_temp
+          - condition: numeric_state
+            entity_id: sensor.bod_temperatur
+            below: input_number.bod_frostalarm_temp
+    actions:
+      - variables:
+          ny: "{{ is_state('input_boolean.bod_frostalarm_aktiv', 'off') }}"
+      - if:
+          - "{{ ny }}"
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.bod_frostalarm_aktiv
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.bod_frostalarm_bekreftet
+      # Ny alarm, eller timesvis gjentakelse så lenge ingen har bekreftet.
+      # Kryssinger frem og tilbake rundt terskelen gir ikke ekstra varsler.
+      - if:
+          - "{{ (ny or trigger.id == 'gjenta') and is_state('input_boolean.bod_frostalarm_bekreftet', 'off') }}"
+        then:
+          - action: notify.notify
+            data:
+              title: "FROSTALARM bod – dra til hytta"
+              message: >
+                Bod er under {{ states('input_number.bod_frostalarm_temp') }} °C
+                (sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }} °C,
+                sensor 2: {{ states('sensor.bod_temperatur') }} °C).
+                Bereder holder ikke boden varm – fare for frostskade.
+              data:
+                tag: bod_frostalarm
+                # Android: alarm-kanalen går gjennom stille modus og Ikke forstyrr
+                channel: alarm_stream
+                priority: high
+                ttl: 0
+                # iPhone: kritisk varsel (må tillates i HA-appen)
+                push:
+                  sound:
+                    name: default
+                    critical: 1
+                    volume: 1.0
+                actions:
+                  - action: BOD_FROSTALARM_BEKREFT
+                    title: "Bekreftet – tar aksjon"
+          - action: persistent_notification.create
+            data:
+              notification_id: bod_frostalarm
+              title: "FROSTALARM bod"
+              message: >
+                Bod er under {{ states('input_number.bod_frostalarm_temp') }} °C
+                (sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }} °C,
+                sensor 2: {{ states('sensor.bod_temperatur') }} °C).
+                Bereder holder ikke boden varm – noen må til hytta.
+    mode: single
+
+  - id: bod_frostalarm_over
+    alias: Bod frostalarm – over
+    description: Nullstiller alarmen når begge sensorene er minst 1 °C over alarmterskelen.
+    triggers:
+      - trigger: template
+        value_template: >
+          {% set grense = states('input_number.bod_frostalarm_temp') | float(5) + 1 %}
+          {{ states('sensor.bod_temperaturmaler_temperature') | float(-99) > grense
+             and states('sensor.bod_temperatur') | float(-99) > grense }}
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: state
+        entity_id: input_boolean.bod_frostalarm_aktiv
+        state: "on"
+      # Samme test som triggeren – trengs for oppstartstriggeren.
+      # Utilgjengelig sensor teller som kald (alarmen blir stående).
+      - condition: template
+        value_template: >
+          {% set grense = states('input_number.bod_frostalarm_temp') | float(5) + 1 %}
+          {{ states('sensor.bod_temperaturmaler_temperature') | float(-99) > grense
+             and states('sensor.bod_temperatur') | float(-99) > grense }}
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id:
+            - input_boolean.bod_frostalarm_aktiv
+            - input_boolean.bod_frostalarm_bekreftet
+      - action: notify.notify
+        data:
+          message: clear_notification
+          data:
+            tag: bod_frostalarm
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: bod_frostalarm
+      - action: notify.notify
+        data:
+          title: Frostalarm bod over
+          message: >
+            Bod er tilbake over alarmterskelen
+            (sensor 1: {{ states('sensor.bod_temperaturmaler_temperature') }} °C,
+            sensor 2: {{ states('sensor.bod_temperatur') }} °C).
+    mode: single
+
+  # ---------------------------------------------------------- Bekreftelser
+  - id: bod_frost_bekreftelse
+    alias: Bod frost – bekreftelse fra mobilvarsel
+    description: Knappene i varslene. Fjerner varselet fra alle telefoner.
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: BOD_FROSTVAKT_BEKREFT
+        id: frostvakt
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: BOD_FROSTALARM_BEKREFT
+        id: frostalarm
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: "input_boolean.bod_{{ trigger.id }}_bekreftet"
+      - action: notify.notify
+        data:
+          message: clear_notification
+          data:
+            tag: "bod_{{ trigger.id }}"
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "bod_{{ trigger.id }}"
+    mode: queued
