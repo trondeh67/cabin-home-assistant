@@ -511,6 +511,11 @@ views:
         card_param: cards
         filter:
           include:
+            - entity_id: light.utendors_utelys_bad
+              options:
+                type: custom:mushroom-light-card
+                show_brightness_control: true
+                use_light_color: true
             - area: Utendørs
               domain: light
               options:
