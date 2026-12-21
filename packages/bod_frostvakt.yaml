@@ -83,6 +83,42 @@ script:
             Bereder er bedt om å slå seg på. Bekreft fra varselet på mobilen
             når du har sjekket Sikom-appen.
 
+  bod_sensor_varsel:
+    alias: Bod frostvakt – varsel om temperatursensor uten verdi
+    mode: queued
+    fields:
+      sensor:
+        description: entity_id til sensoren som er borte
+    sequence:
+      - variables:
+          navn: "{{ state_attr(sensor, 'friendly_name') or sensor }}"
+          tag: "bod_sensor_{{ sensor | replace('sensor.', '') }}"
+          # Antall ANDRE bod-sensorer som fortsatt har verdi
+          igjen: >
+            {% set ns = namespace(n=0) %}
+            {% for s in ['sensor.bod_temperaturmaler_temperature', 'sensor.bod_temperatur']
+                 if s != sensor and has_value(s) %}
+              {% set ns.n = ns.n + 1 %}
+            {% endfor %}
+            {{ ns.n }}
+          konsekvens: >
+            {{ 'Frostsikringen går nå på én sensor.' if igjen | int > 0
+               else 'Ingen bod-sensor har verdi – frostsikringen er BLIND.' }}
+      - action: notify.notify
+        data:
+          title: "Bod: temperatursensor borte"
+          message: "{{ navn }} har vært uten verdi i over 2 timer. {{ konsekvens }}"
+          data:
+            tag: "{{ tag }}"
+      - action: persistent_notification.create
+        data:
+          notification_id: "{{ tag }}"
+          title: "Bod: temperatursensor borte"
+          message: >
+            {{ navn }} (`{{ sensor }}`) har vært uten verdi i over 2 timer.
+            {{ konsekvens }} Sjekk batteri/tilkobling (Verisure-sensoren
+            avhenger også av Verisure-skyen).
+
 automation:
   # ---------------------------------------------------------------- Nivå 1
   - id: bod_frostvakt_bereder_pa
@@ -124,9 +160,8 @@ automation:
             entity_id: sensor.bod_temperatur
             below: input_number.bod_frostvakt_temp_pa
     actions:
-      - action: google_assistant_sdk.send_text_command
-        data:
-          command: "set bereder to on"
+      # Varselet sendes FØR Sikom-kommandoen: feiler Google Assistant SDK
+      # (f.eks. utløpt innlogging), er det nettopp da varselet trengs.
       # Varsle kun ved ny kuldeperiode, eller etter avreise (en tidligere
       # bekreftelse gjelder ikke lenger når forlat_hytta har slått bereder av)
       - if:
@@ -144,6 +179,10 @@ automation:
           - action: script.bod_frostvakt_varsel
             data:
               tittel: Frostvakt bod – bekreft at bereder er på
+      - action: google_assistant_sdk.send_text_command
+        continue_on_error: true
+        data:
+          command: "set bereder to on"
     mode: single
 
   - id: bod_frostvakt_paminnelse
@@ -175,26 +214,33 @@ automation:
 
   - id: bod_frostvakt_tilbakestill
     alias: Bod frostvakt – kuldeperiode over
-    description: Nullstiller varsellåsen når begge sensorene er over av-terskelen.
+    description: >
+      Nullstiller varsellåsen når alle bod-sensorene som har verdi er over
+      av-terskelen. Krevde vi begge, ville en utilgjengelig sensor holde låsen
+      på – og neste kuldeperiode ville ikke gi varsel. Utfall av en sensor
+      varsles separat (bod_sensor_helse).
     triggers:
-      - trigger: numeric_state
-        entity_id: sensor.bod_temperaturmaler_temperature
-        above: input_number.bod_frostvakt_temp_av
-      - trigger: numeric_state
-        entity_id: sensor.bod_temperatur
-        above: input_number.bod_frostvakt_temp_av
+      - trigger: template
+        value_template: >
+          {% set v = [states('sensor.bod_temperaturmaler_temperature'),
+                      states('sensor.bod_temperatur')]
+                     | select('is_number') | map('float') | list %}
+          {{ v | count > 0
+             and v | min > states('input_number.bod_frostvakt_temp_av') | float(12) }}
       - trigger: homeassistant
         event: start
     conditions:
       - condition: state
         entity_id: input_boolean.bod_frostvakt_aktiv
         state: "on"
-      - condition: numeric_state
-        entity_id: sensor.bod_temperaturmaler_temperature
-        above: input_number.bod_frostvakt_temp_av
-      - condition: numeric_state
-        entity_id: sensor.bod_temperatur
-        above: input_number.bod_frostvakt_temp_av
+      # Samme test som triggeren – trengs for oppstartstriggeren
+      - condition: template
+        value_template: >
+          {% set v = [states('sensor.bod_temperaturmaler_temperature'),
+                      states('sensor.bod_temperatur')]
+                     | select('is_number') | map('float') | list %}
+          {{ v | count > 0
+             and v | min > states('input_number.bod_frostvakt_temp_av') | float(12) }}
     actions:
       - action: input_boolean.turn_off
         target:
@@ -233,6 +279,7 @@ automation:
         state: ledig
     actions:
       - action: google_assistant_sdk.send_text_command
+        continue_on_error: true
         data:
           command: "set bereder to off"
       - if:
@@ -330,26 +377,33 @@ automation:
 
   - id: bod_frostalarm_over
     alias: Bod frostalarm – over
-    description: Nullstiller alarmen når begge sensorene er minst 1 °C over alarmterskelen.
+    description: >
+      Nullstiller alarmen når alle bod-sensorene som har verdi er minst 1 °C
+      over alarmterskelen. Krevde vi begge, ville en utilgjengelig sensor holde
+      alarmen låst (og bekreftet) – og neste frostalarm ville ikke gi varsel.
+      Utfall av en sensor varsles separat (bod_sensor_helse).
     triggers:
       - trigger: template
         value_template: >
-          {% set grense = states('input_number.bod_frostalarm_temp') | float(5) + 1 %}
-          {{ states('sensor.bod_temperaturmaler_temperature') | float(-99) > grense
-             and states('sensor.bod_temperatur') | float(-99) > grense }}
+          {% set v = [states('sensor.bod_temperaturmaler_temperature'),
+                      states('sensor.bod_temperatur')]
+                     | select('is_number') | map('float') | list %}
+          {{ v | count > 0
+             and v | min > states('input_number.bod_frostalarm_temp') | float(5) + 1 }}
       - trigger: homeassistant
         event: start
     conditions:
       - condition: state
         entity_id: input_boolean.bod_frostalarm_aktiv
         state: "on"
-      # Samme test som triggeren – trengs for oppstartstriggeren.
-      # Utilgjengelig sensor teller som kald (alarmen blir stående).
+      # Samme test som triggeren – trengs for oppstartstriggeren
       - condition: template
         value_template: >
-          {% set grense = states('input_number.bod_frostalarm_temp') | float(5) + 1 %}
-          {{ states('sensor.bod_temperaturmaler_temperature') | float(-99) > grense
-             and states('sensor.bod_temperatur') | float(-99) > grense }}
+          {% set v = [states('sensor.bod_temperaturmaler_temperature'),
+                      states('sensor.bod_temperatur')]
+                     | select('is_number') | map('float') | list %}
+          {{ v | count > 0
+             and v | min > states('input_number.bod_frostalarm_temp') | float(5) + 1 }}
     actions:
       - action: input_boolean.turn_off
         target:
@@ -400,4 +454,83 @@ automation:
       - action: persistent_notification.dismiss
         data:
           notification_id: "bod_{{ trigger.id }}"
+    mode: queued
+
+  # ------------------------------------------------------- Sensorhelse
+  - id: bod_sensor_helse
+    alias: Bod frostvakt – varsle når en temperatursensor faller ut
+    description: >
+      Frostsikringen bygger på to sensorer (ADR-0002). Varsler når en av dem
+      har vært uten verdi i 2 timer – da går frostsikringen på én sensor, eller
+      er blind om begge er borte – og når den er tilbake etter et slikt utfall.
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.bod_temperaturmaler_temperature
+          - sensor.bod_temperatur
+        to:
+          - unavailable
+          - unknown
+        for: "02:00:00"
+        id: borte
+      - trigger: state
+        entity_id:
+          - sensor.bod_temperaturmaler_temperature
+          - sensor.bod_temperatur
+        from:
+          - unavailable
+          - unknown
+        not_to:
+          - unavailable
+          - unknown
+        id: tilbake
+      # En sensor som er borte allerede ved oppstart gir ingen tilstandsendring
+      - trigger: homeassistant
+        event: start
+        id: oppstart
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: borte
+            sequence:
+              - action: script.bod_sensor_varsel
+                data:
+                  sensor: "{{ trigger.entity_id }}"
+          # Bare etter et utfall på minst 2 t (det som ble varslet) – ikke
+          # ved korte glipp
+          - conditions:
+              - condition: trigger
+                id: tilbake
+              - "{{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= 7200 }}"
+            sequence:
+              - variables:
+                  tag: "bod_sensor_{{ trigger.entity_id | replace('sensor.', '') }}"
+              - action: notify.notify
+                data:
+                  title: "Bod: temperatursensor tilbake"
+                  message: >
+                    {{ state_attr(trigger.entity_id, 'friendly_name') or trigger.entity_id }}
+                    rapporterer igjen ({{ trigger.to_state.state }} °C).
+                  data:
+                    tag: "{{ tag }}"
+              - action: persistent_notification.dismiss
+                data:
+                  notification_id: "{{ tag }}"
+          - conditions:
+              - condition: trigger
+                id: oppstart
+            sequence:
+              - delay: "02:00:00"
+              - repeat:
+                  for_each:
+                    - sensor.bod_temperaturmaler_temperature
+                    - sensor.bod_temperatur
+                  sequence:
+                    - if:
+                        - "{{ not has_value(repeat.item) }}"
+                      then:
+                        - action: script.bod_sensor_varsel
+                          data:
+                            sensor: "{{ repeat.item }}"
     mode: queued

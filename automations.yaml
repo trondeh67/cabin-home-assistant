@@ -198,18 +198,22 @@
       state: planlagt
   actions:
     - action: google_assistant_sdk.send_text_command
+      continue_on_error: true
       data:
         command: "set gang to comfort mode"
     - delay: "00:00:03"
     - action: google_assistant_sdk.send_text_command
+      continue_on_error: true
       data:
         command: "set bad to comfort mode"
     - delay: "00:00:03"
     - action: google_assistant_sdk.send_text_command
+      continue_on_error: true
       data:
         command: "set vaskerom to comfort mode"
     - delay: "00:00:03"
     - action: google_assistant_sdk.send_text_command
+      continue_on_error: true
       data:
         command: "set bereder to on"
     - action: notify.notify

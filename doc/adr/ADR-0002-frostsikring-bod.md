@@ -148,3 +148,16 @@ fra én telefon fjerner varselet fra alle.
   kunne bekreftet bereder automatisk finnes bare i Sikom-appen.
 - Påminnelsen på nivå 1 bruker `for: 2 t`; en HA-omstart i det vinduet
   nullstiller ventetiden, og påminnelsen kan da utebli.
+
+## Revisjon 2026-12-21 (2): robusthet ved feil
+
+- **Google Assistant SDK-feil stopper ikke lenger frostvakten.** Varselet
+  sendes før Sikom-kommandoen, og kommandoen har `continue_on_error`.
+  Tidligere ga en utløpt Google-innlogging verken bereder eller varsel.
+- **Varsellåsene nullstilles på sensorene som har verdi.** Å kreve begge
+  sensorene over terskelen gjorde at en utilgjengelig sensor (f.eks.
+  Verisure-skyen nede) holdt låsen på — og neste kuldeperiode ga da ikke
+  varsel.
+- **Sensorutfall varsles** (`bod_sensor_helse`): én sensor uten verdi i
+  2 t betyr at redundansen er borte; begge betyr at frostsikringen er
+  blind.

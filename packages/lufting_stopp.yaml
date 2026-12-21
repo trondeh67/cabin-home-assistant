@@ -196,6 +196,7 @@ automation:
         state: ankommet
     actions:
       - action: google_assistant_sdk.send_text_command
+        continue_on_error: true
         data:
           command: "set bad to eco mode"
       - action: input_boolean.turn_on
@@ -221,6 +222,7 @@ automation:
         state: 'on'
     actions:
       - action: google_assistant_sdk.send_text_command
+        continue_on_error: true
         data:
           command: "set bad to comfort mode"
       - action: input_boolean.turn_off
@@ -249,6 +251,7 @@ automation:
         state: ankommet
     actions:
       - action: google_assistant_sdk.send_text_command
+        continue_on_error: true
         data:
           command: "set gang to eco mode"
       - action: input_boolean.turn_on
@@ -274,6 +277,7 @@ automation:
         state: 'on'
     actions:
       - action: google_assistant_sdk.send_text_command
+        continue_on_error: true
         data:
           command: "set gang to comfort mode"
       - action: input_boolean.turn_off
