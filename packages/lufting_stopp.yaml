@@ -28,18 +28,50 @@ input_boolean:
     name: Lufting – gang i eco-modus pga åpen ytterdør
     icon: mdi:door-open
 
+# Felles for verandadør (kjøkken) og inngangsdør, så nedtellingen løper så lenge
+# minst én er åpen. Uten verdi (kort Verisure-utfall) beholdes forrige tilstand,
+# ellers ville nedtellingen startet på nytt.
+template:
+  - binary_sensor:
+      - name: Lufting ytterdør åpen
+        unique_id: lufting_ytterdor_apen
+        icon: mdi:door-open
+        state: >
+          {% set d = [states('binary_sensor.terrassedor_kjokken_apning'),
+                      states('binary_sensor.inngangsdor_apning')] %}
+          {{ 'on' in d
+             or (('unavailable' in d or 'unknown' in d) and this.state == 'on') }}
+        attributes:
+          dorer: >
+            {{ ((['verandadør'] if is_state('binary_sensor.terrassedor_kjokken_apning', 'on') else [])
+                + (['inngangsdør'] if is_state('binary_sensor.inngangsdor_apning', 'on') else []))
+               | join(' og ') }}
+
 # Gjenopptak ligger i scripts fordi det startes fra tre steder: automasjonen
 # lufting_gjenoppta_varme, lufting-pillene i Mobil-fanen og knappen i
 # påminnelsen. Første steg stopper scriptet hvis lufting ikke er aktiv – en
 # gammel varselknapp skal ikke slå på varme etter avreise.
 script:
-  lufting_gjenoppta_stue:
-    alias: Lufting – gjenoppta varme i stue
+  # Selve kallene ligger i egne scripts som startes med script.turn_on (uten å
+  # vente): et Daikin-kall som feiler eller henger stopper da ikke kontrollen og
+  # de nye forsøkene, og stans kan avbrytes uten at kallet kuttes halvveis.
+  lufting_kall_av:
+    alias: Lufting – send av-kommando (intern)
     mode: single
+    max_exceeded: silent
     sequence:
-      - condition: state
-        entity_id: input_boolean.lufting_aktiv
-        state: 'on'
+      - action: climate.turn_off
+        target:
+          entity_id:
+            - climate.daikinap86694
+            - climate.stue_hoyre
+            - climate.stue_venstre
+
+  lufting_kall_pa:
+    alias: Lufting – send på-kommando (intern)
+    mode: single
+    max_exceeded: silent
+    sequence:
       - if:
           - "{{ 'scene.lufting_for' in states.scene | map(attribute='entity_id') | list }}"
         then:
@@ -75,6 +107,147 @@ script:
                 data:
                   hvac_mode: heat
                   temperature: "{{ state_attr('climate.stue_hoyre', 'temperature') | float(12) }}"
+
+  lufting_stans_stue:
+    alias: Lufting – stans varme i stue
+    mode: single
+    max_exceeded: silent
+    sequence:
+      # Daikin-status hentes ellers bare hvert 10.–30. min. Med gammel status
+      # lagres feil modus, og av-kommandoen sendes ikke om HA tror den er av.
+      - action: homeassistant.update_entity
+        continue_on_error: true
+        target:
+          entity_id: climate.daikinap86694
+      # Døren kan være lukket mens status ble hentet
+      - condition: state
+        entity_id: binary_sensor.lufting_ytterdor_apen
+        state: 'on'
+      # Øyeblikksbilde av modus og setpunkt per anlegg – gjenopprettes når
+      # dørene lukkes. Overlever ikke HA-omstart; flaggene under er reserve.
+      - action: scene.create
+        data:
+          scene_id: lufting_for
+          snapshot_entities:
+            - climate.daikinap86694
+            - climate.stue_hoyre
+            - climate.stue_venstre
+      # Daikin kan stå i andre moduser enn heat (f.eks. auto) – alt annet enn
+      # av regnes som "på"
+      - if:
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: climate.daikinap86694
+                state:
+                  - 'off'
+                  - unavailable
+                  - unknown
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.lufting_daikin_var_pa
+        else:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.lufting_daikin_var_pa
+      - if:
+          - condition: or
+            conditions:
+              - condition: state
+                entity_id: climate.stue_hoyre
+                state: heat
+              - condition: state
+                entity_id: climate.stue_venstre
+                state: heat
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.lufting_mill_var_pa
+        else:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.lufting_mill_var_pa
+      # Settes FØR climate.turn_off: Daikin-kallet går via skyen og kan ta
+      # sekunder – lukkes døren i mellomtiden, må gjenoppta-automasjonen se
+      # at lufting er aktiv
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.lufting_aktiv
+      - repeat:
+          sequence:
+            - action: script.turn_on
+              target:
+                entity_id: script.lufting_kall_av
+            - wait_template: >
+                {{ is_state('input_boolean.lufting_aktiv', 'off')
+                   or (is_state('climate.daikinap86694', 'off')
+                       and not is_state('climate.stue_hoyre', 'heat')
+                       and not is_state('climate.stue_venstre', 'heat')) }}
+              timeout: "00:01:00"
+              continue_on_timeout: true
+          until:
+            - "{{ wait.completed or repeat.index >= 3 }}"
+      # Avreise underveis nullstiller lufting – da er det ingenting å melde
+      - condition: state
+        entity_id: input_boolean.lufting_aktiv
+        state: 'on'
+      - variables:
+          dorer: "{{ state_attr('binary_sensor.lufting_ytterdor_apen', 'dorer') or 'dør' }}"
+      - if:
+          - "{{ wait.completed }}"
+        then:
+          - action: notify.notify
+            data:
+              title: Lufting pågår
+              message: >-
+                Åpen i {{ states('input_number.lufting_apen_tid') | int(5) }} min:
+                {{ dorer }}. Varmen i stua er stanset.
+        else:
+          - action: notify.notify
+            data:
+              title: "Lufting: varmen ble ikke stanset"
+              message: >-
+                Åpen: {{ dorer }}. Varmepumpe eller Mill bekreftet ikke av etter
+                tre forsøk. Slå av manuelt.
+
+  lufting_gjenoppta_stue:
+    alias: Lufting – gjenoppta varme i stue
+    mode: single
+    max_exceeded: silent
+    sequence:
+      - condition: state
+        entity_id: input_boolean.lufting_aktiv
+        state: 'on'
+      # Stopp nye av-forsøk, men la et kall som er underveis bli ferdig –
+      # avbrytes det, kan HA tro at pumpen er på når den er av
+      - action: script.turn_off
+        target:
+          entity_id: script.lufting_stans_stue
+      - wait_template: "{{ is_state('script.lufting_kall_av', 'off') }}"
+        timeout: "00:01:00"
+        continue_on_timeout: true
+      - repeat:
+          sequence:
+            - action: script.turn_on
+              target:
+                entity_id: script.lufting_kall_pa
+            - wait_template: >
+                {% set av = ['off', 'unavailable', 'unknown'] %}
+                {{ is_state('input_boolean.lufting_aktiv', 'off')
+                   or (is_state('script.lufting_kall_pa', 'off')
+                       and (is_state('input_boolean.lufting_daikin_var_pa', 'off')
+                            or states('climate.daikinap86694') not in av)
+                       and (is_state('input_boolean.lufting_mill_var_pa', 'off')
+                            or is_state('climate.stue_hoyre', 'heat')
+                            or is_state('climate.stue_venstre', 'heat'))) }}
+              timeout: "00:01:00"
+              continue_on_timeout: true
+          until:
+            - "{{ wait.completed or repeat.index >= 3 }}"
+      - condition: state
+        entity_id: input_boolean.lufting_aktiv
+        state: 'on'
       - action: input_boolean.turn_off
         target:
           entity_id:
@@ -86,10 +259,20 @@ script:
           message: clear_notification
           data:
             tag: lufting_stue
-      - action: notify.notify
-        data:
-          title: Lufting avsluttet
-          message: Varmen i stua er gjenopptatt.
+      - if:
+          - "{{ wait.completed }}"
+        then:
+          - action: notify.notify
+            data:
+              title: Lufting avsluttet
+              message: Varmen i stua er gjenopptatt.
+        else:
+          - action: notify.notify
+            data:
+              title: "Lufting: varmen kom ikke på igjen"
+              message: >-
+                Varmepumpe eller Mill bekreftet ikke på etter tre forsøk.
+                Slå på varmen i stua manuelt.
 
   lufting_gjenoppta_bad:
     alias: Lufting – sett gulvvarme bad tilbake til comfort
@@ -145,12 +328,7 @@ automation:
     mode: single
     triggers:
       - trigger: state
-        entity_id: binary_sensor.terrassedor_kjokken_apning
-        to: 'on'
-        for:
-          minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
-      - trigger: state
-        entity_id: binary_sensor.inngangsdor_apning
+        entity_id: binary_sensor.lufting_ytterdor_apen
         to: 'on'
         for:
           minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
@@ -162,69 +340,9 @@ automation:
         entity_id: input_select.hytte_status
         state: ankommet
     actions:
-      # Øyeblikksbilde av modus og setpunkt per anlegg – gjenopprettes når
-      # dørene lukkes. Overlever ikke HA-omstart; flaggene under er reserve.
-      - action: scene.create
-        data:
-          scene_id: lufting_for
-          snapshot_entities:
-            - climate.daikinap86694
-            - climate.stue_hoyre
-            - climate.stue_venstre
-      # Daikin kan stå i andre moduser enn heat (f.eks. auto) – alt annet enn
-      # av regnes som "på"
-      - if:
-          - condition: not
-            conditions:
-              - condition: state
-                entity_id: climate.daikinap86694
-                state:
-                  - 'off'
-                  - unavailable
-                  - unknown
-        then:
-          - action: input_boolean.turn_on
-            target:
-              entity_id: input_boolean.lufting_daikin_var_pa
-        else:
-          - action: input_boolean.turn_off
-            target:
-              entity_id: input_boolean.lufting_daikin_var_pa
-      - if:
-          - condition: or
-            conditions:
-              - condition: state
-                entity_id: climate.stue_hoyre
-                state: heat
-              - condition: state
-                entity_id: climate.stue_venstre
-                state: heat
-        then:
-          - action: input_boolean.turn_on
-            target:
-              entity_id: input_boolean.lufting_mill_var_pa
-        else:
-          - action: input_boolean.turn_off
-            target:
-              entity_id: input_boolean.lufting_mill_var_pa
-      # Settes FØR climate.turn_off: Daikin-kallet går via skyen og kan ta
-      # sekunder – lukkes døren i mellomtiden, må gjenoppta-automasjonen se
-      # at lufting er aktiv
-      - action: input_boolean.turn_on
+      - action: script.turn_on
         target:
-          entity_id: input_boolean.lufting_aktiv
-      - action: climate.turn_off
-        target:
-          entity_id:
-            - climate.daikinap86694
-            - climate.stue_hoyre
-            - climate.stue_venstre
-      - action: notify.notify
-        data:
-          title: Lufting pågår
-          message: >-
-            Dør har stått åpen i {{ states('input_number.lufting_apen_tid') | int }} min
-            – varmen er stanset.
+          entity_id: script.lufting_stans_stue
 
   - id: lufting_gjenoppta_varme
     alias: Lufting – gjenoppta varme når dørene lukkes
@@ -268,8 +386,10 @@ automation:
           - "{{ 'binary_sensor.terrassedor_kjokken_apning' in lukket
                 and 'binary_sensor.inngangsdor_apning' in lukket }}"
         then:
-          - action: script.lufting_gjenoppta_stue
-            continue_on_error: true
+          # Uten å vente: nye forsøk mot Daikin skal ikke forsinke bad og gang
+          - action: script.turn_on
+            target:
+              entity_id: script.lufting_gjenoppta_stue
       - if:
           - condition: state
             entity_id: input_boolean.lufting_bad_aktiv
@@ -314,8 +434,11 @@ automation:
         data:
           title: "Lufting {{ trigger.id }}: varmen er fortsatt stanset"
           message: >-
-            Døren har vært meldt åpen i over 30 min. Er den egentlig lukket,
-            kan du slå på varmen igjen her.
+            Meldt åpen:
+            {{ {'bad': 'terrassedør bad', 'gang': 'inngangsdør'}.get(trigger.id)
+               or state_attr('binary_sensor.lufting_ytterdor_apen', 'dorer')
+               or 'ukjent dør' }}.
+            Er den egentlig lukket, kan du slå på varmen igjen her.
           data:
             tag: "lufting_{{ trigger.id }}"
             actions:
