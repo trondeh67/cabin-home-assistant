@@ -95,6 +95,11 @@ cards:
               icon: mdi:door-open
               icon_color: orange
               content: "Stue: lufter"
+              tap_action:
+                action: call-service
+                service: script.lufting_gjenoppta_stue
+                confirmation:
+                  text: "Slå på varmen i stua igjen?"
           - type: conditional
             conditions:
               - entity: input_boolean.lufting_bad_aktiv
@@ -105,6 +110,11 @@ cards:
               icon: mdi:door-open
               icon_color: orange
               content: "Bad: lufter"
+              tap_action:
+                action: call-service
+                service: script.lufting_gjenoppta_bad
+                confirmation:
+                  text: "Sett gulvvarmen på badet til comfort igjen?\nHusk å sjekke Sikom-appen!"
           - type: conditional
             conditions:
               - entity: input_boolean.lufting_gang_aktiv
@@ -115,6 +125,11 @@ cards:
               icon: mdi:door-open
               icon_color: orange
               content: "Gang: lufter"
+              tap_action:
+                action: call-service
+                service: script.lufting_gjenoppta_gang
+                confirmation:
+                  text: "Sett gulvvarmen i gangen til comfort igjen?\nHusk å sjekke Sikom-appen!"
       # KLIMA – kompakt styring + graf
       - type: custom:mushroom-title-card
         title: Klima stue

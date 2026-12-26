@@ -28,6 +28,117 @@ input_boolean:
     name: Lufting – gang i eco-modus pga åpen ytterdør
     icon: mdi:door-open
 
+# Gjenopptak ligger i scripts fordi det startes fra tre steder: automasjonen
+# lufting_gjenoppta_varme, lufting-pillene i Mobil-fanen og knappen i
+# påminnelsen. Første steg stopper scriptet hvis lufting ikke er aktiv – en
+# gammel varselknapp skal ikke slå på varme etter avreise.
+script:
+  lufting_gjenoppta_stue:
+    alias: Lufting – gjenoppta varme i stue
+    mode: single
+    sequence:
+      - condition: state
+        entity_id: input_boolean.lufting_aktiv
+        state: 'on'
+      - if:
+          - "{{ 'scene.lufting_for' in states.scene | map(attribute='entity_id') | list }}"
+        then:
+          # Modus og setpunkt per anlegg slik de var før lufting (anlegg som
+          # var av, forblir av)
+          - action: scene.turn_on
+            target:
+              entity_id: scene.lufting_for
+        else:
+          # Reserve etter HA-omstart under lufting (øyeblikksbildet er borte):
+          # heat med setpunktet climate-entiteten har beholdt
+          - if:
+              - condition: state
+                entity_id: input_boolean.lufting_daikin_var_pa
+                state: 'on'
+            then:
+              - action: climate.set_temperature
+                target:
+                  entity_id: climate.daikinap86694
+                data:
+                  hvac_mode: heat
+                  temperature: "{{ state_attr('climate.daikinap86694', 'temperature') | float(16) }}"
+          - if:
+              - condition: state
+                entity_id: input_boolean.lufting_mill_var_pa
+                state: 'on'
+            then:
+              - action: climate.set_temperature
+                target:
+                  entity_id:
+                    - climate.stue_hoyre
+                    - climate.stue_venstre
+                data:
+                  hvac_mode: heat
+                  temperature: "{{ state_attr('climate.stue_hoyre', 'temperature') | float(12) }}"
+      - action: input_boolean.turn_off
+        target:
+          entity_id:
+            - input_boolean.lufting_aktiv
+            - input_boolean.lufting_daikin_var_pa
+            - input_boolean.lufting_mill_var_pa
+      - action: notify.notify
+        data:
+          message: clear_notification
+          data:
+            tag: lufting_stue
+      - action: notify.notify
+        data:
+          title: Lufting avsluttet
+          message: Varmen i stua er gjenopptatt.
+
+  lufting_gjenoppta_bad:
+    alias: Lufting – sett gulvvarme bad tilbake til comfort
+    mode: single
+    sequence:
+      - condition: state
+        entity_id: input_boolean.lufting_bad_aktiv
+        state: 'on'
+      - action: google_assistant_sdk.send_text_command
+        continue_on_error: true
+        data:
+          command: "set bad to comfort mode"
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.lufting_bad_aktiv
+      - action: notify.notify
+        data:
+          message: clear_notification
+          data:
+            tag: lufting_bad
+      - action: notify.notify
+        data:
+          title: Lufting bad avsluttet
+          message: Gulvvarme bad er satt tilbake til comfort.
+
+  lufting_gjenoppta_gang:
+    alias: Lufting – sett gulvvarme gang tilbake til comfort
+    mode: single
+    sequence:
+      - condition: state
+        entity_id: input_boolean.lufting_gang_aktiv
+        state: 'on'
+      - action: google_assistant_sdk.send_text_command
+        continue_on_error: true
+        data:
+          command: "set gang to comfort mode"
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.lufting_gang_aktiv
+      - action: notify.notify
+        data:
+          message: clear_notification
+          data:
+            tag: lufting_gang
+      - action: notify.notify
+        data:
+          title: Lufting gang avsluttet
+          message: Gulvvarme gang er satt tilbake til comfort.
+
 automation:
   - id: lufting_stopp_varme
     alias: Lufting – stans varme ved åpen dør
@@ -117,79 +228,121 @@ automation:
 
   - id: lufting_gjenoppta_varme
     alias: Lufting – gjenoppta varme når dørene lukkes
-    mode: single
-    # "Ikke åpen" i stedet for "lukket": dør batteriet i en dørsensor under
-    # lufting (unavailable), skal varmen likevel gjenopptas – heller varme
-    # med en dør som kanskje står åpen enn kald hytte.
+    description: >
+      Stue, bad og gang. Kjører når en dør lukkes, og hvert 5. minutt for å
+      fange opp dører som ble lukket mens HA eller Verisure var nede.
+    mode: queued
+    trace:
+      stored_traces: 20
     triggers:
       - trigger: state
         entity_id:
           - binary_sensor.terrassedor_kjokken_apning
           - binary_sensor.inngangsdor_apning
-        from: 'on'
-      # Dør lukket mens HA var nede
-      - trigger: homeassistant
-        event: start
-    conditions:
-      - condition: state
-        entity_id: input_boolean.lufting_aktiv
-        state: 'on'
-      - condition: not
-        conditions:
-          - condition: state
-            entity_id: binary_sensor.terrassedor_kjokken_apning
-            state: 'on'
-      - condition: not
-        conditions:
-          - condition: state
-            entity_id: binary_sensor.inngangsdor_apning
-            state: 'on'
+          - binary_sensor.terrassedor_bad_apning
+        to: 'off'
+      - trigger: time_pattern
+        minutes: "/5"
     actions:
+      # En dør regnes som lukket når den er "off", eller når sensoren har vært
+      # uten verdi i 15 min. Én mislykket Verisure-henting gjør alle dørene
+      # utilgjengelige et øyeblikk og skal ikke starte varmen, men en død
+      # sensor skal heller ikke holde varmen av.
+      - variables:
+          lukket: >
+            {% set ns = namespace(l=[]) %}
+            {% for e in ['binary_sensor.terrassedor_kjokken_apning',
+                         'binary_sensor.inngangsdor_apning',
+                         'binary_sensor.terrassedor_bad_apning'] %}
+              {% if is_state(e, 'off') or states[e] is none
+                    or (not is_state(e, 'on')
+                        and (now() - states[e].last_changed).total_seconds() >= 900) %}
+                {% set ns.l = ns.l + [e] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.l }}
       - if:
-          - "{{ 'scene.lufting_for' in states.scene | map(attribute='entity_id') | list }}"
+          - condition: state
+            entity_id: input_boolean.lufting_aktiv
+            state: 'on'
+          - "{{ 'binary_sensor.terrassedor_kjokken_apning' in lukket
+                and 'binary_sensor.inngangsdor_apning' in lukket }}"
         then:
-          # Modus og setpunkt per anlegg slik de var før lufting (anlegg som
-          # var av, forblir av)
-          - action: scene.turn_on
-            target:
-              entity_id: scene.lufting_for
-        else:
-          # Reserve etter HA-omstart under lufting (øyeblikksbildet er borte):
-          # heat med setpunktet climate-entiteten har beholdt
-          - if:
-              - condition: state
-                entity_id: input_boolean.lufting_daikin_var_pa
-                state: 'on'
-            then:
-              - action: climate.set_temperature
-                target:
-                  entity_id: climate.daikinap86694
-                data:
-                  hvac_mode: heat
-                  temperature: "{{ state_attr('climate.daikinap86694', 'temperature') | float(16) }}"
-          - if:
-              - condition: state
-                entity_id: input_boolean.lufting_mill_var_pa
-                state: 'on'
-            then:
-              - action: climate.set_temperature
-                target:
-                  entity_id:
-                    - climate.stue_hoyre
-                    - climate.stue_venstre
-                data:
-                  hvac_mode: heat
-                  temperature: "{{ state_attr('climate.stue_hoyre', 'temperature') | float(12) }}"
-      - action: input_boolean.turn_off
-        target:
-          entity_id:
-            - input_boolean.lufting_aktiv
-            - input_boolean.lufting_daikin_var_pa
-            - input_boolean.lufting_mill_var_pa
+          - action: script.lufting_gjenoppta_stue
+            continue_on_error: true
+      - if:
+          - condition: state
+            entity_id: input_boolean.lufting_bad_aktiv
+            state: 'on'
+          - "{{ 'binary_sensor.terrassedor_bad_apning' in lukket }}"
+        then:
+          - action: script.lufting_gjenoppta_bad
+            continue_on_error: true
+          - delay: "00:00:03"  # Sikom mister kommandoer som kommer for tett
+      - if:
+          - condition: state
+            entity_id: input_boolean.lufting_gang_aktiv
+            state: 'on'
+          - "{{ 'binary_sensor.inngangsdor_apning' in lukket }}"
+        then:
+          - action: script.lufting_gjenoppta_gang
+            continue_on_error: true
+
+  # Verisure-skyen kan melde en lukket dør som åpen. HA kan ikke se det, så
+  # brukeren får spørsmålet.
+  - id: lufting_paminnelse
+    alias: Lufting – påminnelse når varmen har vært stanset i 30 min
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.lufting_aktiv
+        to: 'on'
+        for: "00:30:00"
+        id: stue
+      - trigger: state
+        entity_id: input_boolean.lufting_bad_aktiv
+        to: 'on'
+        for: "00:30:00"
+        id: bad
+      - trigger: state
+        entity_id: input_boolean.lufting_gang_aktiv
+        to: 'on'
+        for: "00:30:00"
+        id: gang
+    actions:
       - action: notify.notify
         data:
-          title: Lufting avsluttet
-          message: Dørene er lukket – varmen er gjenopptatt.
+          title: "Lufting {{ trigger.id }}: varmen er fortsatt stanset"
+          message: >-
+            Døren har vært meldt åpen i over 30 min. Er den egentlig lukket,
+            kan du slå på varmen igjen her.
+          data:
+            tag: "lufting_{{ trigger.id }}"
+            actions:
+              - action: "LUFTING_GJENOPPTA_{{ trigger.id | upper }}"
+                title: Slå på varmen
+
+  - id: lufting_varselknapp
+    alias: Lufting – slå på varmen fra mobilvarsel
+    mode: queued
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: LUFTING_GJENOPPTA_STUE
+        id: stue
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: LUFTING_GJENOPPTA_BAD
+        id: bad
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: LUFTING_GJENOPPTA_GANG
+        id: gang
+    actions:
+      - action: "script.lufting_gjenoppta_{{ trigger.id }}"
 
   - id: lufting_bad_eco
     alias: Lufting bad – sett eco ved åpen dør
@@ -222,30 +375,6 @@ automation:
             Terrassedør bad åpen i {{ states('input_number.lufting_apen_tid') | int }} min
             – gulvvarme satt til eco.
 
-  - id: lufting_bad_comfort
-    alias: Lufting bad – tilbake til comfort når dør lukkes
-    mode: single
-    triggers:
-      - trigger: state
-        entity_id: binary_sensor.terrassedor_bad_apning
-        from: 'on'  # også on → unavailable (dørsensor død mens døren sto åpen)
-    conditions:
-      - condition: state
-        entity_id: input_boolean.lufting_bad_aktiv
-        state: 'on'
-    actions:
-      - action: google_assistant_sdk.send_text_command
-        continue_on_error: true
-        data:
-          command: "set bad to comfort mode"
-      - action: input_boolean.turn_off
-        target:
-          entity_id: input_boolean.lufting_bad_aktiv
-      - action: notify.notify
-        data:
-          title: Lufting bad avsluttet
-          message: Terrassedør bad lukket – gulvvarme tilbake til comfort.
-
   - id: lufting_gang_eco
     alias: Lufting gang – sett eco ved åpen ytterdør
     mode: single
@@ -276,27 +405,3 @@ automation:
           message: >-
             Ytterdør åpen i {{ states('input_number.lufting_apen_tid') | int }} min
             – gulvvarme gang satt til eco.
-
-  - id: lufting_gang_comfort
-    alias: Lufting gang – tilbake til comfort når ytterdør lukkes
-    mode: single
-    triggers:
-      - trigger: state
-        entity_id: binary_sensor.inngangsdor_apning
-        from: 'on'  # også on → unavailable (dørsensor død mens døren sto åpen)
-    conditions:
-      - condition: state
-        entity_id: input_boolean.lufting_gang_aktiv
-        state: 'on'
-    actions:
-      - action: google_assistant_sdk.send_text_command
-        continue_on_error: true
-        data:
-          command: "set gang to comfort mode"
-      - action: input_boolean.turn_off
-        target:
-          entity_id: input_boolean.lufting_gang_aktiv
-      - action: notify.notify
-        data:
-          title: Lufting gang avsluttet
-          message: Ytterdør lukket – gulvvarme gang tilbake til comfort.
