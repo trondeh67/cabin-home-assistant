@@ -198,15 +198,13 @@
       entity_id: input_select.hytte_status
       state: planlagt
   actions:
-    - action: climate.set_temperature
+    - action: script.turn_on
       target:
-        entity_id: climate.daikinap86694
+        entity_id: script.daikin_sett_varme
       data:
-        temperature: "{{ states('input_number.ankomst_daikin_temp') | float(22) }}"
-        hvac_mode: heat
-    - action: notify.notify
-      data:
-        message: "Daikin: forhåndsoppvarming startet – {{ states('input_number.ankomst_daikin_temp') | int }}°C"
+        variables:
+          temperatur: "{{ states('input_number.ankomst_daikin_temp') | float(22) }}"
+          hendelse: forhåndsoppvarming startet
   mode: single
 - id: 'ankomst_sikom_start'
   alias: Ankomst – Sikom start

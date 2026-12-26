@@ -116,10 +116,81 @@ lys_oppholdsom_dempet:
     action: scene.turn_on
     data: {}
   description: ''
+daikin_sett_varme:
+  alias: Daikin – sett varme og kontroller
+  description: >
+    Startes med script.turn_on, slik at et Daikin-kall som henger ikke stopper
+    Mill, Sikom eller statusskiftet i scriptet som kaller.
+  mode: queued
+  max: 5
+  fields:
+    temperatur:
+      description: Settpunkt i °C
+    hendelse:
+      description: Tekst i varselet, f.eks. "avreise"
+  sequence:
+    # Modus først: HA sjekker settpunktet mot grensene for modusen pumpen står
+    # i nå, og kjøling/auto har høyere minimum enn varme
+    - action: climate.set_hvac_mode
+      continue_on_error: true
+      target:
+        entity_id: climate.daikinap86694
+      data:
+        hvac_mode: heat
+    - action: climate.set_temperature
+      continue_on_error: true
+      target:
+        entity_id: climate.daikinap86694
+      data:
+        temperature: "{{ temperatur | float }}"
+    # Integrasjonen oppdaterer status bare når Daikin-skyen har godtatt kallet
+    - action: notify.notify
+      data:
+        message: >
+          {% if is_state('climate.daikinap86694', 'heat')
+                and state_attr('climate.daikinap86694', 'temperature') | float(-99) == temperatur | float %}
+          Daikin: {{ hendelse }} – {{ temperatur | int }}°C
+          {% else %}
+          Daikin: {{ hendelse }} – varmen ble IKKE bekreftet satt til
+          {{ temperatur | int }}°C. Sjekk i Daikin-appen.
+          {% endif %}
 forlat_hytta:
   alias: Forlat hytta
   mode: single
   sequence:
+    # Status og lufting først: fra nå av kan ingen luftings-automasjon stanse
+    # eller gjenoppta varme mens scriptet kjører, og status blir riktig selv om
+    # noe under feiler
+    - action: input_select.select_option
+      target:
+        entity_id: input_select.hytte_status
+      data:
+        option: ledig
+    - action: script.turn_off
+      target:
+        entity_id:
+          - script.ankomst_hytta
+          - script.planlegg_ankomst
+          - script.lufting_stans_stue
+          - script.lufting_gjenoppta_stue
+          - script.lufting_gjenoppta_bad
+          - script.lufting_gjenoppta_gang
+    - action: input_boolean.turn_off
+      target:
+        entity_id:
+          - input_boolean.lufting_aktiv
+          - input_boolean.lufting_daikin_var_pa
+          - input_boolean.lufting_mill_var_pa
+          - input_boolean.lufting_gjenopptak_feilet
+          - input_boolean.lufting_bad_aktiv
+          - input_boolean.lufting_gang_aktiv
+    # Kall som allerede er sendt får bli ferdige, så avreise-verdiene kommer sist
+    - wait_template: >
+        {{ is_state('script.lufting_kall_av', 'off')
+           and is_state('script.lufting_kall_pa', 'off')
+           and is_state('script.sikom_kommando', 'off') }}
+      timeout: "00:00:30"
+      continue_on_timeout: true
     - action: google_assistant_sdk.send_text_command
       continue_on_error: true
       data:
@@ -159,16 +230,15 @@ forlat_hytta:
           Sikom: avreise – eco-modus,
           {{ 'bereder av' if bod_varm else
              'bereder står på (bod under ' ~ states('input_number.bod_frostvakt_temp_av') ~ ' °C)' }}
-    - action: climate.set_temperature
+    - action: script.turn_on
       target:
-        entity_id: climate.daikinap86694
+        entity_id: script.daikin_sett_varme
       data:
-        temperature: "{{ states('input_number.forlat_daikin_temp') | float(16) }}"
-        hvac_mode: heat
-    - action: notify.notify
-      data:
-        message: "Daikin: avreise – {{ states('input_number.forlat_daikin_temp') | int }}°C"
+        variables:
+          temperatur: "{{ states('input_number.forlat_daikin_temp') | float(16) }}"
+          hendelse: avreise
     - action: climate.set_temperature
+      continue_on_error: true
       target:
         entity_id:
           - climate.stue_hoyre
@@ -179,19 +249,6 @@ forlat_hytta:
     - action: notify.notify
       data:
         message: "Mill: avreise – {{ states('input_number.forlat_mill_temp') | int }}°C"
-    - action: input_boolean.turn_off
-      target:
-        entity_id:
-          - input_boolean.lufting_aktiv
-          - input_boolean.lufting_daikin_var_pa
-          - input_boolean.lufting_mill_var_pa
-          - input_boolean.lufting_bad_aktiv
-          - input_boolean.lufting_gang_aktiv
-    - action: input_select.select_option
-      target:
-        entity_id: input_select.hytte_status
-      data:
-        option: ledig
     - action: input_datetime.set_datetime
       target:
         entity_id: input_datetime.ankomst_tidspunkt
@@ -203,6 +260,10 @@ ankomst_hytta:
   alias: Ankomst hytta
   mode: single
   sequence:
+    # Avreise underveis skal ikke overskrive det som settes her
+    - wait_template: "{{ is_state('script.forlat_hytta', 'off') }}"
+      timeout: "00:01:00"
+      continue_on_timeout: true
     - action: google_assistant_sdk.send_text_command
       continue_on_error: true
       data:
@@ -225,16 +286,15 @@ ankomst_hytta:
     - action: notify.notify
       data:
         message: "Sikom: ankomst – komfort-modus, bereder på"
-    - action: climate.set_temperature
+    - action: script.turn_on
       target:
-        entity_id: climate.daikinap86694
+        entity_id: script.daikin_sett_varme
       data:
-        temperature: "{{ states('input_number.ankomst_daikin_temp') | float(22) }}"
-        hvac_mode: heat
-    - action: notify.notify
-      data:
-        message: "Daikin: ankomst – {{ states('input_number.ankomst_daikin_temp') | int }}°C"
+        variables:
+          temperatur: "{{ states('input_number.ankomst_daikin_temp') | float(22) }}"
+          hendelse: ankomst
     - action: climate.set_temperature
+      continue_on_error: true
       target:
         entity_id:
           - climate.stue_hoyre
@@ -254,6 +314,10 @@ planlegg_ankomst:
   alias: Planlegg ankomst
   mode: single
   sequence:
+    # Avreise underveis skal ikke overskrive det som settes her
+    - wait_template: "{{ is_state('script.forlat_hytta', 'off') }}"
+      timeout: "00:01:00"
+      continue_on_timeout: true
     - variables:
         timer_til: >
           {{ ((state_attr('input_datetime.ankomst_tidspunkt', 'timestamp') - now().timestamp()) / 3600) }}
@@ -312,20 +376,25 @@ planlegg_ankomst:
             {{ (ankomst_ts | float - ml_timer | float * 3600) | timestamp_custom('%Y-%m-%d %H:%M:%S') }}
           {% endif %}
 
+    # Før varme-aksjonene: en feil under skal ikke hindre de planlagte startene
+    - action: input_select.select_option
+      target:
+        entity_id: input_select.hytte_status
+      data:
+        option: planlagt
+
     # Varmepumpe: start nå hvis kortere tid enn offset
     - if:
         - condition: template
           value_template: "{{ timer_til | float < vp_timer | float }}"
       then:
-        - action: climate.set_temperature
+        - action: script.turn_on
           target:
-            entity_id: climate.daikinap86694
+            entity_id: script.daikin_sett_varme
           data:
-            temperature: "{{ states('input_number.ankomst_daikin_temp') | float(22) }}"
-            hvac_mode: heat
-        - action: notify.notify
-          data:
-            message: "Daikin: forhåndsoppvarming startet nå – {{ states('input_number.ankomst_daikin_temp') | int }}°C"
+            variables:
+              temperatur: "{{ states('input_number.ankomst_daikin_temp') | float(22) }}"
+              hendelse: forhåndsoppvarming startet nå
 
     # Sikom: start nå hvis kortere tid enn offset
     - if:
@@ -361,6 +430,7 @@ planlegg_ankomst:
           value_template: "{{ timer_til | float < ml_timer | float }}"
       then:
         - action: climate.set_temperature
+          continue_on_error: true
           target:
             entity_id:
               - climate.stue_hoyre
@@ -372,11 +442,6 @@ planlegg_ankomst:
           data:
             message: "Mill: forhåndsoppvarming startet nå – {{ states('input_number.ankomst_mill_temp') | int }}°C"
 
-    - action: input_select.select_option
-      target:
-        entity_id: input_select.hytte_status
-      data:
-        option: planlagt
     - action: persistent_notification.create
       data:
         title: Ankomst planlagt

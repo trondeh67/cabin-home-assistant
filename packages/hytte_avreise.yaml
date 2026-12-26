@@ -32,7 +32,7 @@ input_datetime:
 input_number:
   forlat_daikin_temp:
     name: Daikin – avreise
-    min: 5
+    min: 7  # laveste settpunkt pumpen godtar i varme
     max: 20
     step: 1
     unit_of_measurement: "°C"
@@ -79,3 +79,67 @@ input_number:
     step: 1
     unit_of_measurement: "h"
     icon: mdi:timer
+
+automation:
+  - id: varmevakt_tom_hytte
+    alias: Varmevakt – varsle når varmen er av i tom hytte
+    description: >
+      Daikin og Mill skal alltid stå på sparetemperatur når hytta er tom.
+      Varsler etter 30 min, og hver dag kl. 09 så lenge feilen varer.
+      Slår ikke på noe selv.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id:
+          - climate.daikinap86694
+          - climate.stue_hoyre
+          - climate.stue_venstre
+        to:
+          - 'off'
+          - unavailable
+          - unknown
+        for: "00:30:00"
+      # Allerede av ved avreise, f.eks. fordi på-kallet feilet
+      - trigger: state
+        entity_id: input_select.hytte_status
+        to:
+          - ledig
+          - planlagt
+        for: "00:30:00"
+      - trigger: time
+        at: "09:00:00"
+      - trigger: homeassistant
+        event: start
+        id: oppstart
+    actions:
+      - if:
+          - condition: trigger
+            id: oppstart
+        then:
+          - delay: "00:30:00"
+      - variables:
+          av: >
+            {% set ns = namespace(l=[]) %}
+            {% for e, navn in [('climate.daikinap86694', 'Daikin'),
+                               ('climate.stue_hoyre', 'Mill høyre'),
+                               ('climate.stue_venstre', 'Mill venstre')] %}
+              {% if states(e) in ['off', 'unavailable', 'unknown'] %}
+                {% set ns.l = ns.l + [navn ~ (' (av)' if is_state(e, 'off') else ' (ingen kontakt)')] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.l | join(', ') }}
+      - condition: template
+        value_template: >
+          {{ states('input_select.hytte_status') in ['ledig', 'planlagt']
+             and av | trim | length > 0 }}
+      - action: notify.notify
+        data:
+          title: Varmen er av i tom hytte
+          message: "{{ av }}. Sjekk og slå på varmen."
+          data:
+            tag: varmevakt_tom_hytte
+      - action: persistent_notification.create
+        data:
+          notification_id: varmevakt_tom_hytte
+          title: Varmen er av i tom hytte
+          message: "{{ av }}. Sjekk og slå på varmen."

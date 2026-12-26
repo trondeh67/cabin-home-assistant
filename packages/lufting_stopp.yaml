@@ -20,6 +20,10 @@ input_boolean:
     name: Lufting – Mill var på
     icon: mdi:radiator
 
+  lufting_gjenopptak_feilet:
+    name: Lufting – varmen i stua kom ikke på igjen
+    icon: mdi:radiator-off
+
   lufting_bad_aktiv:
     name: Lufting – bad i eco-modus pga åpen dør
     icon: mdi:door-open
@@ -29,18 +33,26 @@ input_boolean:
     icon: mdi:door-open
 
 # Felles for verandadør (kjøkken) og inngangsdør, så nedtellingen løper så lenge
-# minst én er åpen. Uten verdi (kort Verisure-utfall) beholdes forrige tilstand,
-# ellers ville nedtellingen startet på nytt.
+# minst én er åpen. Er en sensor uten verdi, beholdes "åpen" i inntil 15 min –
+# et kort Verisure-utfall skal ikke starte nedtellingen på nytt, men en død
+# sensor skal heller ikke låse den. Samme grense som i lufting_gjenoppta_varme.
 template:
   - binary_sensor:
       - name: Lufting ytterdør åpen
         unique_id: lufting_ytterdor_apen
         icon: mdi:door-open
         state: >
-          {% set d = [states('binary_sensor.terrassedor_kjokken_apning'),
-                      states('binary_sensor.inngangsdor_apning')] %}
-          {{ 'on' in d
-             or (('unavailable' in d or 'unknown' in d) and this.state == 'on') }}
+          {% set ns = namespace(apen=false, borte=false) %}
+          {% for e in ['binary_sensor.terrassedor_kjokken_apning',
+                       'binary_sensor.inngangsdor_apning'] if states[e] is not none %}
+            {% if is_state(e, 'on') %}
+              {% set ns.apen = true %}
+            {% elif not is_state(e, 'off')
+                    and (now() - states[e].last_changed).total_seconds() < 900 %}
+              {% set ns.borte = true %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.apen or (ns.borte and this.state == 'on') }}
         attributes:
           dorer: >
             {{ ((['verandadør'] if is_state('binary_sensor.terrassedor_kjokken_apning', 'on') else [])
@@ -52,6 +64,23 @@ template:
 # påminnelsen. Første steg stopper scriptet hvis lufting ikke er aktiv – en
 # gammel varselknapp skal ikke slå på varme etter avreise.
 script:
+  # Kø for Sikom-kommandoer fra lufting. Bad og gang kan utløses i samme
+  # øyeblikk, og Sikom mister kommandoer som kommer tettere enn 3 s. Feil
+  # sendes videre til den som kaller.
+  sikom_kommando:
+    alias: Sikom – send kommando i kø
+    mode: queued
+    max: 10
+    fields:
+      kommando:
+        description: Engelsk kommando, f.eks. "set bad to eco mode"
+    sequence:
+      - delay: "00:00:03"
+      - action: google_assistant_sdk.send_text_command
+        data:
+          command: "{{ kommando }}"
+      - delay: "00:00:03"
+
   # Selve kallene ligger i egne scripts som startes med script.turn_on (uten å
   # vente): et Daikin-kall som feiler eller henger stopper da ikke kontrollen og
   # de nye forsøkene, og stans kan avbrytes uten at kallet kuttes halvveis.
@@ -113,6 +142,12 @@ script:
     mode: single
     max_exceeded: silent
     sequence:
+      # Åpen dør idet status blir ankommet: la ankomst-kallene bli ferdige først
+      - wait_template: >
+          {{ is_state('script.ankomst_hytta', 'off')
+             and is_state('script.daikin_sett_varme', 'off') }}
+        timeout: "00:01:00"
+        continue_on_timeout: true
       # Daikin-status hentes ellers bare hvert 10.–30. min. Med gammel status
       # lagres feil modus, og av-kommandoen sendes ikke om HA tror den er av.
       - action: homeassistant.update_entity
@@ -244,35 +279,59 @@ script:
               timeout: "00:01:00"
               continue_on_timeout: true
           until:
-            - "{{ wait.completed or repeat.index >= 3 }}"
+            # Etter første varsel: ett forsøk per runde, Daikin har døgnkvote
+            - >-
+              {{ wait.completed or repeat.index >= 3
+                 or is_state('input_boolean.lufting_gjenopptak_feilet', 'on') }}
       - condition: state
         entity_id: input_boolean.lufting_aktiv
         state: 'on'
-      - action: input_boolean.turn_off
-        target:
-          entity_id:
-            - input_boolean.lufting_aktiv
-            - input_boolean.lufting_daikin_var_pa
-            - input_boolean.lufting_mill_var_pa
-      - action: notify.notify
-        data:
-          message: clear_notification
-          data:
-            tag: lufting_stue
+      # Lufting forblir aktiv når varmen ikke kom på – da prøver
+      # lufting_gjenoppta_varme igjen hvert 15. min. Varsles én gang.
       - if:
-          - "{{ wait.completed }}"
+          - "{{ not wait.completed }}"
         then:
+          - if:
+              - condition: state
+                entity_id: input_boolean.lufting_gjenopptak_feilet
+                state: 'off'
+            then:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.lufting_gjenopptak_feilet
+              - action: persistent_notification.create
+                data:
+                  notification_id: lufting_gjenopptak_feilet
+                  title: "Lufting: varmen kom ikke på igjen"
+                  message: >-
+                    Varmepumpe eller Mill bekreftet ikke på etter tre forsøk.
+                    HA prøver igjen hvert 15. minutt.
+              - action: notify.notify
+                data:
+                  title: "Lufting: varmen kom ikke på igjen"
+                  message: >-
+                    Varmepumpe eller Mill bekreftet ikke på etter tre forsøk.
+                    HA prøver igjen hvert 15. minutt. Slå gjerne på manuelt.
+        else:
+          - action: input_boolean.turn_off
+            target:
+              entity_id:
+                - input_boolean.lufting_aktiv
+                - input_boolean.lufting_daikin_var_pa
+                - input_boolean.lufting_mill_var_pa
+                - input_boolean.lufting_gjenopptak_feilet
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: lufting_gjenopptak_feilet
+          - action: notify.notify
+            data:
+              message: clear_notification
+              data:
+                tag: lufting_stue
           - action: notify.notify
             data:
               title: Lufting avsluttet
               message: Varmen i stua er gjenopptatt.
-        else:
-          - action: notify.notify
-            data:
-              title: "Lufting: varmen kom ikke på igjen"
-              message: >-
-                Varmepumpe eller Mill bekreftet ikke på etter tre forsøk.
-                Slå på varmen i stua manuelt.
 
   lufting_gjenoppta_bad:
     alias: Lufting – sett gulvvarme bad tilbake til comfort
@@ -281,10 +340,11 @@ script:
       - condition: state
         entity_id: input_boolean.lufting_bad_aktiv
         state: 'on'
-      - action: google_assistant_sdk.send_text_command
-        continue_on_error: true
+      # Uten continue_on_error: feiler kallet, stopper scriptet her, flagget
+      # blir stående og lufting_gjenoppta_varme prøver igjen
+      - action: script.sikom_kommando
         data:
-          command: "set bad to comfort mode"
+          kommando: "set bad to comfort mode"
       - action: input_boolean.turn_off
         target:
           entity_id: input_boolean.lufting_bad_aktiv
@@ -305,10 +365,11 @@ script:
       - condition: state
         entity_id: input_boolean.lufting_gang_aktiv
         state: 'on'
-      - action: google_assistant_sdk.send_text_command
-        continue_on_error: true
+      # Uten continue_on_error: feiler kallet, stopper scriptet her, flagget
+      # blir stående og lufting_gjenoppta_varme prøver igjen
+      - action: script.sikom_kommando
         data:
-          command: "set gang to comfort mode"
+          kommando: "set gang to comfort mode"
       - action: input_boolean.turn_off
         target:
           entity_id: input_boolean.lufting_gang_aktiv
@@ -332,14 +393,31 @@ automation:
         to: 'on'
         for:
           minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
-    conditions:
+      # Døren kan ha stått åpen siden før ankomst eller før HA startet
+      - trigger: state
+        entity_id: input_select.hytte_status
+        to: ankommet
+      - trigger: homeassistant
+        event: start
+        id: oppstart
+    actions:
+      - if:
+          - condition: trigger
+            id: oppstart
+        then:
+          - delay:
+              minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
       - condition: state
         entity_id: input_boolean.lufting_aktiv
         state: 'off'
       - condition: state
         entity_id: input_select.hytte_status
         state: ankommet
-    actions:
+      - condition: template
+        value_template: >
+          {{ is_state('binary_sensor.lufting_ytterdor_apen', 'on')
+             and (now() - states.binary_sensor.lufting_ytterdor_apen.last_changed).total_seconds()
+                 >= states('input_number.lufting_apen_tid') | int(5) * 60 - 5 }}
       - action: script.turn_on
         target:
           entity_id: script.lufting_stans_stue
@@ -385,6 +463,9 @@ automation:
             state: 'on'
           - "{{ 'binary_sensor.terrassedor_kjokken_apning' in lukket
                 and 'binary_sensor.inngangsdor_apning' in lukket }}"
+          - >-
+            {{ is_state('input_boolean.lufting_gjenopptak_feilet', 'off')
+               or now().minute % 15 < 5 }}
         then:
           # Uten å vente: nye forsøk mot Daikin skal ikke forsinke bad og gang
           - action: script.turn_on
@@ -398,7 +479,6 @@ automation:
         then:
           - action: script.lufting_gjenoppta_bad
             continue_on_error: true
-          - delay: "00:00:03"  # Sikom mister kommandoer som kommer for tett
       - if:
           - condition: state
             entity_id: input_boolean.lufting_gang_aktiv
@@ -429,6 +509,9 @@ automation:
         to: 'on'
         for: "00:30:00"
         id: gang
+    conditions:
+      # Er døren lukket, men varmen kom ikke på, er det varslet for seg
+      - "{{ trigger.id != 'stue' or is_state('input_boolean.lufting_gjenopptak_feilet', 'off') }}"
     actions:
       - action: notify.notify
         data:
@@ -476,27 +559,45 @@ automation:
         to: 'on'
         for:
           minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
-    conditions:
+      # Døren kan ha stått åpen siden før ankomst eller før HA startet
+      - trigger: state
+        entity_id: input_select.hytte_status
+        to: ankommet
+      - trigger: homeassistant
+        event: start
+        id: oppstart
+    actions:
+      - if:
+          - condition: trigger
+            id: oppstart
+        then:
+          - delay:
+              minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
       - condition: state
         entity_id: input_boolean.lufting_bad_aktiv
         state: 'off'
       - condition: state
         entity_id: input_select.hytte_status
         state: ankommet
-    actions:
-      - action: google_assistant_sdk.send_text_command
-        continue_on_error: true
-        data:
-          command: "set bad to eco mode"
+      - condition: template
+        value_template: >
+          {{ is_state('binary_sensor.terrassedor_bad_apning', 'on')
+             and (now() - states.binary_sensor.terrassedor_bad_apning.last_changed).total_seconds()
+                 >= states('input_number.lufting_apen_tid') | int(5) * 60 - 5 }}
+      # Flagget først: avreise nullstiller det, og da skal det ikke settes etterpå
       - action: input_boolean.turn_on
         target:
           entity_id: input_boolean.lufting_bad_aktiv
+      - action: script.sikom_kommando
+        continue_on_error: true
+        data:
+          kommando: "set bad to eco mode"
       - action: notify.notify
         data:
           title: Lufting bad pågår
           message: >-
             Terrassedør bad åpen i {{ states('input_number.lufting_apen_tid') | int }} min
-            – gulvvarme satt til eco.
+            – gulvvarme bad satt til eco.
 
   - id: lufting_gang_eco
     alias: Lufting gang – sett eco ved åpen ytterdør
@@ -507,21 +608,39 @@ automation:
         to: 'on'
         for:
           minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
-    conditions:
+      # Døren kan ha stått åpen siden før ankomst eller før HA startet
+      - trigger: state
+        entity_id: input_select.hytte_status
+        to: ankommet
+      - trigger: homeassistant
+        event: start
+        id: oppstart
+    actions:
+      - if:
+          - condition: trigger
+            id: oppstart
+        then:
+          - delay:
+              minutes: "{{ states('input_number.lufting_apen_tid') | int(5) }}"
       - condition: state
         entity_id: input_boolean.lufting_gang_aktiv
         state: 'off'
       - condition: state
         entity_id: input_select.hytte_status
         state: ankommet
-    actions:
-      - action: google_assistant_sdk.send_text_command
-        continue_on_error: true
-        data:
-          command: "set gang to eco mode"
+      - condition: template
+        value_template: >
+          {{ is_state('binary_sensor.inngangsdor_apning', 'on')
+             and (now() - states.binary_sensor.inngangsdor_apning.last_changed).total_seconds()
+                 >= states('input_number.lufting_apen_tid') | int(5) * 60 - 5 }}
+      # Flagget først: avreise nullstiller det, og da skal det ikke settes etterpå
       - action: input_boolean.turn_on
         target:
           entity_id: input_boolean.lufting_gang_aktiv
+      - action: script.sikom_kommando
+        continue_on_error: true
+        data:
+          kommando: "set gang to eco mode"
       - action: notify.notify
         data:
           title: Lufting gang pågår
