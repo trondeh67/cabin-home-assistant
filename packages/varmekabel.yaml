@@ -25,6 +25,9 @@ automation:
         below: input_number.varmekabel_temp_pa
       - trigger: homeassistant
         event: start
+      # Hver time, i tilfelle en på-kommando gikk tapt
+      - trigger: time_pattern
+        minutes: 7
     conditions:
       - condition: numeric_state
         entity_id: sensor.ute_netatmo_korr
@@ -84,6 +87,9 @@ automation:
           - unknown
       - trigger: homeassistant
         event: start
+      # Hver time, i tilfelle en på-kommando gikk tapt
+      - trigger: time_pattern
+        minutes: 7
     conditions:
       - condition: state
         entity_id: sensor.ute_netatmo_korr
@@ -142,3 +148,76 @@ automation:
                 target:
                   entity_id: switch.ute_varmekabel_varmepumpe
     mode: single
+
+  - id: varmekabel_netatmo_varsel
+    alias: Varmekabel – varsle når utetemperaturen er borte
+    description: >
+      Nødmodus (kabelen låst på) vises ellers bare som "VK: Sikker" i
+      dashbordet. Varsler etter 30 min, og når temperaturen er tilbake.
+    # restart: kommer temperaturen tilbake, avbrytes ventingen etter oppstart
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: sensor.ute_netatmo_korr
+        to:
+          - unavailable
+          - unknown
+        for: "00:30:00"
+        id: borte
+      - trigger: state
+        entity_id: sensor.ute_netatmo_korr
+        from:
+          - unavailable
+          - unknown
+        not_to:
+          - unavailable
+          - unknown
+        id: tilbake
+      # Borte allerede da HA startet
+      - trigger: homeassistant
+        event: start
+        id: oppstart
+    actions:
+      - if:
+          - condition: trigger
+            id: oppstart
+        then:
+          - delay: "00:30:00"
+      - choose:
+          - conditions:
+              - "{{ trigger.id != 'tilbake' and not has_value('sensor.ute_netatmo_korr') }}"
+            sequence:
+              - variables:
+                  melding: >-
+                    Ingen utetemperatur fra Netatmo på 30 min. Varmekabelen skal
+                    da stå på
+                    ({{ {'on': 'er på', 'off': 'men er AV'}.get(states('switch.ute_varmekabel_varmepumpe'), 'men bryteren svarer ikke') }}).
+                    Sjekk batteri og signal på Netatmo utemodul.
+              - action: notify.notify
+                data:
+                  title: Varmekabel i nødmodus
+                  message: "{{ melding }}"
+                  data:
+                    tag: varmekabel_netatmo
+              - action: persistent_notification.create
+                data:
+                  notification_id: varmekabel_netatmo
+                  title: Varmekabel i nødmodus
+                  message: "{{ melding }}"
+          # Bare etter utfall som er varslet
+          - conditions:
+              - condition: trigger
+                id: tilbake
+              - "{{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= 1800 }}"
+            sequence:
+              - action: persistent_notification.dismiss
+                data:
+                  notification_id: varmekabel_netatmo
+              - action: notify.notify
+                data:
+                  title: Varmekabel – normal styring
+                  message: >-
+                    Utetemperaturen er tilbake
+                    ({{ states('sensor.ute_netatmo_korr') }} °C).
+                  data:
+                    tag: varmekabel_netatmo
