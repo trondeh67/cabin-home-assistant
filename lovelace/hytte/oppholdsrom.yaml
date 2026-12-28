@@ -423,20 +423,17 @@ cards:
               state: "on"
               options:
                 type: custom:mushroom-entity-card
-                name: ""
             - domain: binary_sensor
               attributes:
                 device_class: window
               state: "on"
               options:
                 type: custom:mushroom-entity-card
-                name: ""
             - domain: binary_sensor
               attributes:
                 device_class: opening
               state: "on"
               options:
                 type: custom:mushroom-entity-card
-                name: ""
         show_empty: false
 
