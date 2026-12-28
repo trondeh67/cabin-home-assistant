@@ -47,6 +47,16 @@ If push is rejected, run `git pull --rebase` first.
 
 Old `addons snapshot …` commits in git log (last one September 2025) came from `tools/export_addons.sh` run inside the SSH add-on — ignore them.
 
+### Activating changes on the HA host
+
+| Changed | After `git pull` |
+|---|---|
+| `lovelace/` | Three-dot menu in the dashboard → *Oppdater* (forces re-read), or `touch lovelace/hytte/tjukktommern.yaml` and reload the page |
+| `automations.yaml`, `scripts.yaml`, `scenes.yaml` | Developer Tools > YAML reload |
+| `packages/`, `configuration.yaml` | Restart HA (safest) |
+
+HA caches YAML dashboards and only checks the modification time of the main file (`tjukktommern.yaml`), not files pulled in with `!include`. A change only in `oppholdsrom.yaml` or `temperatur_innstillinger.yaml` is therefore **not** picked up by a browser refresh, an app restart or the YAML reload buttons.
+
 ## Architecture
 
 ### Configuration Layout
