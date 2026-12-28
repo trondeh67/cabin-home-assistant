@@ -130,6 +130,69 @@ cards:
                 service: script.lufting_gjenoppta_gang
                 confirmation:
                   text: "Sett gulvvarmen i gangen til comfort igjen?\nHusk å sjekke Sikom-appen!"
+          # Bod – vises kun når frostvakt/frostalarm er utløst (laveste av de to sensorene)
+          - type: conditional
+            conditions:
+              - entity: input_boolean.bod_frostalarm_aktiv
+                state: 'on'
+            chip:
+              type: template
+              entity: input_boolean.bod_frostalarm_aktiv
+              icon: mdi:snowflake-alert
+              icon_color: red
+              content: >-
+                {% set v = [states('sensor.bod_temperaturmaler_temperature') | float(none), states('sensor.bod_temperatur') | float(none)] | reject('none') | list %}
+                Frostalarm bod{{ ': ' ~ (v | min | round(1)) ~ '°C' if v else '' }}
+              tap_action:
+                action: more-info
+                entity: sensor.bod_temperaturmaler_temperature
+          - type: conditional
+            conditions:
+              - entity: input_boolean.bod_frostvakt_aktiv
+                state: 'on'
+              - entity: input_boolean.bod_frostalarm_aktiv
+                state: 'off'
+            chip:
+              type: template
+              entity: input_boolean.bod_frostvakt_aktiv
+              icon: mdi:snowflake-thermometer
+              icon_color: blue
+              content: >-
+                {% set v = [states('sensor.bod_temperaturmaler_temperature') | float(none), states('sensor.bod_temperatur') | float(none)] | reject('none') | list %}
+                Bod{{ ': ' ~ (v | min | round(1)) ~ '°C' if v else '' }}
+              tap_action:
+                action: more-info
+                entity: sensor.bod_temperaturmaler_temperature
+      # DØRER/VINDUER – vis KUN hvis åpne (støyfritt på mobil)
+      - type: custom:auto-entities
+        card:
+          type: grid
+          title: Åpne dører/vinduer
+          columns: 2
+          square: false
+        card_param: cards
+        filter:
+          include:
+            - domain: binary_sensor
+              attributes:
+                device_class: door
+              state: "on"
+              options:
+                type: custom:mushroom-entity-card
+            - domain: binary_sensor
+              attributes:
+                device_class: window
+              state: "on"
+              options:
+                type: custom:mushroom-entity-card
+            - domain: binary_sensor
+              attributes:
+                device_class: opening
+              state: "on"
+              options:
+                type: custom:mushroom-entity-card
+        show_empty: false
+
       # KLIMA – kompakt styring + graf
       - type: custom:mushroom-title-card
         title: Klima stue
@@ -234,6 +297,7 @@ cards:
               primary: >-
                 {%- set dt = states('input_datetime.ankomst_tidspunkt') -%}
                 Planlagt {{ as_datetime(dt).strftime('%d.%m kl %H:%M') if dt not in ['unknown','unavailable'] else '—' }}
+              secondary: Trykk for å avbryte
               icon: mdi:home-clock
               icon_color: orange
               tap_action:
@@ -282,7 +346,7 @@ cards:
       - type: custom:mushroom-title-card
         title: Lys & scener
       - type: grid
-        columns: 3
+        columns: 2
         square: false
         cards:
           - type: custom:mushroom-template-card
@@ -407,33 +471,124 @@ cards:
                 collapsible_controls: true
         show_empty: false
 
-      # DØRER/VINDUER – vis KUN hvis åpne (støyfritt på mobil)
       - type: custom:auto-entities
         card:
           type: grid
-          title: Åpne dører/vinduer
+          title: Bad
           columns: 2
           square: false
         card_param: cards
         filter:
           include:
-            - domain: binary_sensor
-              attributes:
-                device_class: door
+            - area: Bad
+              domain: light
               state: "on"
               options:
-                type: custom:mushroom-entity-card
-            - domain: binary_sensor
-              attributes:
-                device_class: window
-              state: "on"
-              options:
-                type: custom:mushroom-entity-card
-            - domain: binary_sensor
-              attributes:
-                device_class: opening
-              state: "on"
-              options:
-                type: custom:mushroom-entity-card
+                type: custom:mushroom-light-card
+                use_light_color: true
+                show_brightness_control: true
+                collapsible_controls: true
         show_empty: false
 
+      - type: custom:auto-entities
+        card:
+          type: grid
+          title: Soverom
+          columns: 2
+          square: false
+        card_param: cards
+        filter:
+          include:
+            - area: Soverom 1
+              domain: light
+              state: "on"
+              options:
+                type: custom:mushroom-light-card
+                use_light_color: true
+                show_brightness_control: true
+                collapsible_controls: true
+            - area: Soverom 2
+              domain: light
+              state: "on"
+              options:
+                type: custom:mushroom-light-card
+                use_light_color: true
+                show_brightness_control: true
+                collapsible_controls: true
+            - area: Soverom 3
+              domain: light
+              state: "on"
+              options:
+                type: custom:mushroom-light-card
+                use_light_color: true
+                show_brightness_control: true
+                collapsible_controls: true
+        show_empty: false
+
+      - type: custom:auto-entities
+        card:
+          type: grid
+          title: Vaskerom
+          columns: 2
+          square: false
+        card_param: cards
+        filter:
+          include:
+            - area: Vaskerom
+              domain: light
+              state: "on"
+              options:
+                type: custom:mushroom-light-card
+                use_light_color: true
+                show_brightness_control: true
+                collapsible_controls: true
+        show_empty: false
+
+      - type: custom:auto-entities
+        card:
+          type: grid
+          title: Bod
+          columns: 2
+          square: false
+        card_param: cards
+        filter:
+          include:
+            - area: Bod
+              domain: light
+              state: "on"
+              options:
+                type: custom:mushroom-light-card
+                use_light_color: true
+                show_brightness_control: true
+                collapsible_controls: true
+        show_empty: false
+
+      - type: custom:auto-entities
+        card:
+          type: grid
+          title: Utendørs
+          columns: 2
+          square: false
+        card_param: cards
+        filter:
+          include:
+            - area: Utendørs
+              domain: light
+              state: "on"
+              options:
+                type: custom:mushroom-light-card
+                use_light_color: true
+                show_brightness_control: true
+                collapsible_controls: true
+            # Utelys på releer er switch-er
+            - area: Utendørs
+              domain: switch
+              state: "on"
+              options:
+                type: custom:mushroom-entity-card
+                icon: mdi:lightbulb
+                tap_action:
+                  action: toggle
+          exclude:
+            - entity_id: switch.ute_varmekabel_varmepumpe
+        show_empty: false

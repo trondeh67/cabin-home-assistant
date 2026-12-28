@@ -105,11 +105,11 @@ Files in `packages/` are complete, self-contained feature slices — each define
 `lovelace/hytte/tjukktommern.yaml` is the main dashboard. `lovelace/hytte/oppholdsrom.yaml` is the **Mobil** view (first tab) — included via `!include`. Each view must be wrapped in a `vertical-stack` card to prevent HA's desktop multi-column layout from breaking the card order.
 
 The Mobil view contains:
-- Chips row: alarm state, outdoor temperature, Yr weather, varmekabel status (VK: På/Av/Sikker)
+- Chips row: alarm state, outdoor temperature, Yr weather, varmekabel status (VK: På/Av/Sikker), bod temperature (only while frostvakt/frostalarm is active)
+- Open doors/windows (auto-hidden when none open)
 - Climate control (Daikin + temperature graph)
 - Avreise/Ankomst heating control (3-state: ledig → planlagt → ankommet) with script-state-aware buttons
-- Scene buttons + active lights grouped by room (Stue → Gang → Kjøkken → Spisestue → Vindfang) — romlabels vises kun når minst ett lys er på i rommet (tittel er del av `auto-entities` grid-kortet med `show_empty: false`)
-- Open doors/windows (auto-hidden when none open)
+- Scene buttons + active lights grouped by room (Stue → Gang → Kjøkken → Spisestue → Vindfang → Bad → Soverom → Vaskerom → Bod → Utendørs) — romlabels vises kun når minst ett lys er på i rommet (tittel er del av `auto-entities` grid-kortet med `show_empty: false`)
 
 `lovelace/hytte/temperatur_innstillinger.yaml` is a separate settings tab (only visible to a specific user). It contains sliders for departure/arrival temperatures (Daikin + Mill), pre-heating lead times (Varmepumpe/Sikom/Mill), planned start times, varmekabel drainage thresholds, bod frost protection thresholds, and the Sensibo source-age threshold with the two health flags.
 
