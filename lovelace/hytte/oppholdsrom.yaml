@@ -65,10 +65,27 @@ cards:
               {% endif %}
             content: >
               {% set t = state_attr('weather.forecast_home', 'temperature') | float(none) %}
-              {{ 'Yr: ' ~ (t|round(0) ~ '°C') if t is not none else 'Yr: NA°C' }}
+              {{ (t|round(0)|int ~ '°') if t is not none else '—°' }}
             tap_action:
               action: more-info
               entity: weather.forecast_home
+          # CO₂ inne (Netatmo) – grønn < 1000, oransje 1000–1500, rød > 1500 ppm
+          - type: template
+            entity: sensor.tjukktommern_inne_karbondioksid
+            icon: mdi:molecule-co2
+            icon_color: >-
+              {% set c = states('sensor.tjukktommern_inne_karbondioksid') | float(none) %}
+              {% if c is none %} grey
+              {% elif c > 1500 %} red
+              {% elif c >= 1000 %} orange
+              {% else %} green
+              {% endif %}
+            content: >-
+              {% set c = states('sensor.tjukktommern_inne_karbondioksid') | float(none) %}
+              {{ (c | round(0) | int) ~ ' ppm' if c is not none else '—' }}
+            tap_action:
+              action: more-info
+              entity: sensor.tjukktommern_inne_karbondioksid
           - type: template
             entity: switch.ute_varmekabel_varmepumpe
             icon: mdi:heat-wave
