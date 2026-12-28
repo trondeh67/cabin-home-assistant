@@ -105,7 +105,7 @@ Files in `packages/` are complete, self-contained feature slices — each define
 `lovelace/hytte/tjukktommern.yaml` is the main dashboard. `lovelace/hytte/oppholdsrom.yaml` is the **Mobil** view (first tab) — included via `!include`. Each view must be wrapped in a `vertical-stack` card to prevent HA's desktop multi-column layout from breaking the card order.
 
 The Mobil view contains:
-- Chips row: alarm state, outdoor temperature, Yr weather, indoor CO₂ (Netatmo; orange from 1000 ppm, red above 1500), varmekabel status (VK: På/Av/Sikker), bod temperature (only while frostvakt/frostalarm is active)
+- Chips row: alarm state, outdoor temperature, Yr weather, indoor CO₂ (Netatmo; yellow from 1000 ppm, red above 1500), varmekabel status (VK: På/Av/Sikker), bod temperature (only while frostvakt/frostalarm is active)
 - Open doors/windows (auto-hidden when none open)
 - Climate control (Daikin + temperature graph)
 - Avreise/Ankomst heating control (3-state: ledig → planlagt → ankommet) with script-state-aware buttons

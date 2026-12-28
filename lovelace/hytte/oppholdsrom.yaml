@@ -69,7 +69,7 @@ cards:
             tap_action:
               action: more-info
               entity: weather.forecast_home
-          # CO₂ inne (Netatmo) – grønn < 1000, oransje 1000–1500, rød > 1500 ppm
+          # CO₂ inne (Netatmo) – grønn < 1000, gul 1000–1500, rød > 1500 ppm
           - type: template
             entity: sensor.tjukktommern_inne_karbondioksid
             icon: mdi:molecule-co2
@@ -77,7 +77,7 @@ cards:
               {% set c = states('sensor.tjukktommern_inne_karbondioksid') | float(none) %}
               {% if c is none %} grey
               {% elif c > 1500 %} red
-              {% elif c >= 1000 %} orange
+              {% elif c >= 1000 %} yellow
               {% else %} green
               {% endif %}
             content: >-
