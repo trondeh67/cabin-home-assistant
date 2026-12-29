@@ -84,7 +84,7 @@ devices:
   '0x94a081fffe5760f1':
     friendly_name: gang_maleribelysning
   '0x00158d008afd6b45':
-    friendly_name: bod_temperaturmåler
+    friendly_name: soverom1_temperaturmåler
     temperature_precision: ''
   '0xd44867fffefc2ce3':
     friendly_name: bod_dørkontakt
@@ -95,6 +95,6 @@ devices:
   '0xa4c138ef525dc392':
     friendly_name: '0xa4c138ef525dc392'
   '0xa4c138a81d6ec6de':
-    friendly_name: bod_temperaturmåler_ny
+    friendly_name: bod_temperaturmåler
     homeassistant:
       name: Bod Temperaturmåler
