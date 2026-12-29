@@ -94,3 +94,7 @@ devices:
     friendly_name: '0xa4c1386fd0fd0e35'
   '0xa4c138ef525dc392':
     friendly_name: '0xa4c138ef525dc392'
+  '0xa4c138a81d6ec6de':
+    friendly_name: bod_temperaturmåler_ny
+    homeassistant:
+      name: Bod Temperaturmåler
