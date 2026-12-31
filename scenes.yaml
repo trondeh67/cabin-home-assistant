@@ -855,7 +855,7 @@
       - brightness
       effect:
       color_mode: brightness
-      brightness: 180
+      brightness: 214
       friendly_name: Vegglampe
       supported_features: 44
       state: 'on'

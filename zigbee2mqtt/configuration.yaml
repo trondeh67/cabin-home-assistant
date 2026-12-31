@@ -98,3 +98,5 @@ devices:
     friendly_name: bod_temperaturmåler
     homeassistant:
       name: Bod Temperaturmåler
+availability:
+  enabled: true
