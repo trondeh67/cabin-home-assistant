@@ -1,0 +1,48 @@
+# Leselampene i stua: «Normal» på dagtid (script.lys_dagtid_avskrudd_alarm) skal
+# bare slå av en leselampe som ble tent av en scene. Er den tent av noen med
+# vilje, skal den bli stående på.
+#
+# HA lagrer ikke hvem som tente en lampe, og en scene husker bare siste gang den
+# ble brukt. Derfor merkes lampen i det øyeblikket den tennes. Merket fjernes når
+# lampen slukkes.
+
+input_boolean:
+  leselampe_venstre_tent_av_scene:
+    name: Leselampe venstre – tent av scene
+    icon: mdi:palette
+  leselampe_hoyre_tent_av_scene:
+    name: Leselampe høyre – tent av scene
+    icon: mdi:palette
+
+automation:
+  - id: leselamper_tent_av_scene
+    alias: Leselamper – merk om de ble tent av en scene
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: state
+        entity_id:
+          - light.stue_leselampe_venstre
+          - light.stue_leselampe_hoyre
+        from: 'off'
+        to: 'on'
+      - trigger: state
+        entity_id:
+          - light.stue_leselampe_venstre
+          - light.stue_leselampe_hoyre
+        to: 'off'
+    actions:
+      # Scenene som slår på leselampene. Legges en ny til, må den inn her.
+      - variables:
+          av_scene: >
+            {% set ns = namespace(ja=false) %}
+            {% for s in ['scene.stue_alt_pa', 'scene.stue_max', 'scene.stue_dempet',
+                         'scene.stue_kveld', 'scene.oppholdsrom_kveld_dempet'] %}
+              {% set siden = as_timestamp(trigger.to_state.last_changed)
+                             - as_timestamp(states(s), 0) %}
+              {% if -2 <= siden <= 10 %}{% set ns.ja = true %}{% endif %}
+            {% endfor %}
+            {{ trigger.to_state.state == 'on' and ns.ja }}
+      - action: "input_boolean.turn_{{ 'on' if av_scene else 'off' }}"
+        target:
+          entity_id: "input_boolean.{{ trigger.entity_id.split('.stue_')[1] }}_tent_av_scene"

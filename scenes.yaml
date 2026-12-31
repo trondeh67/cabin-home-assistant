@@ -922,20 +922,6 @@
       friendly_name: Lampe ved ovn
       supported_features: 0
       state: 'on'
-    light.stue_leselampe_venstre:
-      supported_color_modes:
-      - onoff
-      color_mode:
-      friendly_name: Leselampe venstre
-      supported_features: 0
-      state: 'off'
-    light.stue_leselampe_hoyre:
-      supported_color_modes:
-      - onoff
-      color_mode:
-      friendly_name: Leselampe høyre
-      supported_features: 0
-      state: 'off'
     light.stue_5x_spott:
       min_color_temp_kelvin: 2202
       max_color_temp_kelvin: 4000

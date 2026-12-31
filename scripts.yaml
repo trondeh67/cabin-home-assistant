@@ -101,6 +101,23 @@ lys_dagtid_avskrudd_alarm:
       - scene.vindfang_dag
     action: scene.turn_on
     data: {}
+  # scene.stue_dag rører ikke leselampene. Her slås bare de av som ble tent av en
+  # scene – se packages/leselamper.yaml
+  - variables:
+      leselamper_av: >
+        {% set ns = namespace(av=[]) %}
+        {% for l in ['leselampe_venstre', 'leselampe_hoyre']
+           if is_state('input_boolean.' ~ l ~ '_tent_av_scene', 'on') %}
+          {% set ns.av = ns.av + ['light.stue_' ~ l] %}
+        {% endfor %}
+        {{ ns.av }}
+  - if:
+    - condition: template
+      value_template: "{{ leselamper_av | length > 0 }}"
+    then:
+    - action: light.turn_off
+      target:
+        entity_id: "{{ leselamper_av }}"
 
 lys_oppholdsom_dempet:
   alias: Lys – oppholdsom dempet
