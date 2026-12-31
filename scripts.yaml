@@ -92,15 +92,25 @@ lys_dagtid_avskrudd_alarm:
   alias: Lys – dagtid/avskrudd alarm
   mode: single
   sequence:
+  # turn_on venter ikke, så stua endres samtidig med de andre rommene
+  - action: script.turn_on
+    target:
+      entity_id: script.lys_stue_dag
   - target:
       entity_id:
       - scene.gang_dag
       - scene.kjokken_dag
-      - scene.stue_dag
       - scene.spisestue_dag
       - scene.vindfang_dag
     action: scene.turn_on
     data: {}
+lys_stue_dag:
+  alias: Lys – stue dag
+  mode: single
+  sequence:
+  - action: scene.turn_on
+    target:
+      entity_id: scene.stue_dag
   # scene.stue_dag rører ikke leselampene. Her slås bare de av som ble tent av en
   # scene – se packages/leselamper.yaml
   - variables:
@@ -118,6 +128,22 @@ lys_dagtid_avskrudd_alarm:
     - action: light.turn_off
       target:
         entity_id: "{{ leselamper_av }}"
+lys_stue_normal:
+  alias: Lys – stue normal (dag eller kveld avhengig av sol)
+  description: Knappen «Normal» på Stue-fanen. Samme stuelys som script.lys_normal.
+  mode: single
+  sequence:
+  - if:
+      - condition: template
+        value_template: "{{ not is_state('sun.sun', 'above_horizon') }}"
+    then:
+      - action: scene.turn_on
+        target:
+          entity_id: scene.stue_kveld
+    else:
+      - action: script.turn_on
+        target:
+          entity_id: script.lys_stue_dag
 
 lys_oppholdsom_dempet:
   alias: Lys – oppholdsom dempet

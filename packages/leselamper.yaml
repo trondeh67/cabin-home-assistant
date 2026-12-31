@@ -1,4 +1,4 @@
-# Leselampene i stua: «Normal» på dagtid (script.lys_dagtid_avskrudd_alarm) skal
+# Leselampene i stua: «Normal» på dagtid (script.lys_stue_dag) skal
 # bare slå av en leselampe som ble tent av en scene. Er den tent av noen med
 # vilje, skal den bli stående på.
 #
